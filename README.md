@@ -4,7 +4,9 @@ Personal low-friction **Monthly / Daily To-Do & Done Log** built for GitHub Page
 
 ## Key Features
 
-- **Zero-Maintenance Architecture**: Static single-file frontend ([index.html](./index.html)) + Google Apps Script backend ([Code.gs](./Code.gs)) bound to Google Sheets (`Monthly_Rules`, `Daily_Todos`, `Daily_Logs`).
+- **Zero-Maintenance Architecture**: Static single-file frontend ([index.html](./index.html)) + Google Apps Script backend ([Code.gs](./Code.gs)) bound to Google Sheets (`Monthly_Rules`, `Daily_Todos`, `Daily_Logs`, `Projects`).
+- **Multi-Scope Planning (`今日` / `本週` / `本月` / `計畫`)**: Track daily tasks, flexible weekly goals, monthly goals, and multi-step projects with start/end dates and progress bars. Checking off any item logs it into today's Done List.
+- **Unified Calendar View**: Simultaneously displays **Weekly Goals**, **Monthly Goals**, **Active Projects** (with date-span bars on day cells), scheduled recurring rules, and completion counts.
 - **Flexible Recurring Rules**: Supports **Monthly** (with end-of-month clamping for days 29–31), **Weekly** (select weekdays), **Every N Days** (`interval`), and **Date Range Daily** (`start_date` ~ `end_date`).
 - **Monthly Calendar & Done Timeline**: Full 7-column calendar grid plus a **`📜 紀錄總覽`** monthly timeline grouped by date with tag filtering, and 1-click **`跳過` (`skipTodo`)** for off-days on recurring tasks.
 - **Anti-Guilt Carry-Over Banner**: Surfaces pending tasks from the past 7 days with 1-click **Bring all to today** or **Archive**.
