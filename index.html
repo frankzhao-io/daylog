@@ -35,16 +35,45 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
     }
     .glass {
-      background: rgba(255, 255, 255, 0.04);
+      background: rgba(255, 255, 255, 0.06);
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
-      border: 1px solid rgba(255, 255, 255, 0.09);
+      border: 1px solid rgba(255, 255, 255, 0.12);
       box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
     }
     .glass-soft {
-      background: rgba(255, 255, 255, 0.03);
-      border: 1px solid rgba(255, 255, 255, 0.07);
+      background: rgba(255, 255, 255, 0.045);
+      border: 1px solid rgba(255, 255, 255, 0.09);
     }
+    body.light {
+      background-color: #f3f5fa;
+      background-image:
+        radial-gradient(circle at 12% 10%, rgba(139, 92, 246, 0.14), transparent 38%),
+        radial-gradient(circle at 88% 18%, rgba(245, 158, 11, 0.12), transparent 36%);
+      color: #0f172a;
+    }
+    body.light .glass {
+      background: rgba(255, 255, 255, 0.86);
+      border-color: rgba(15, 23, 42, 0.09);
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.07);
+    }
+    body.light .glass-soft {
+      background: rgba(248, 250, 252, 0.92);
+      border-color: rgba(15, 23, 42, 0.08);
+    }
+    body.light .text-white, body.light .text-zinc-100, body.light .text-zinc-200 { color: #0f172a; }
+    body.light button.bg-violet-600, body.light button.bg-violet-600 span, body.light .bg-violet-600.text-white { color: #ffffff !important; }
+    body.light .text-zinc-300 { color: #334155; }
+    body.light .text-zinc-400 { color: #475569; }
+    body.light .text-zinc-500 { color: #64748b; }
+    body.light .text-violet-300, body.light .text-violet-200 { color: #6d28d9; }
+    body.light .text-amber-300, body.light .text-amber-200 { color: #b45309; }
+    body.light .text-emerald-300, body.light .text-emerald-200 { color: #047857; }
+    body.light [class*="bg-black/"] { background-color: rgba(255, 255, 255, 0.92); color: #0f172a; border-color: rgba(15, 23, 42, 0.14); }
+    body.light [class*="border-white/"] { border-color: rgba(15, 23, 42, 0.11); }
+    body.light [class*="bg-white/5"] { background-color: rgba(15, 23, 42, 0.05); }
+    body.light input[type="date"] { color-scheme: light; }
+    body.light ::-webkit-scrollbar-thumb { background: rgba(15, 23, 42, 0.18); }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 999px; }
   </style>
@@ -80,6 +109,7 @@
         <button id="historyViewBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-emerald-200 transition">📜 紀錄總覽</button>
         <button id="refreshBtn" class="px-3 py-1.5 rounded-xl text-xs font-medium glass-soft hover:bg-white/10 text-zinc-200 transition">↻ 重新整理</button>
         <button id="exportBtn" class="px-3 py-1.5 rounded-xl text-xs font-medium glass-soft hover:bg-white/10 text-zinc-200 transition">↓ 匯出 JSON</button>
+        <button id="themeBtn" class="px-3 py-1.5 rounded-xl text-xs font-medium glass-soft hover:bg-white/10 text-zinc-200 transition">☀️ 淺色</button>
         <button id="settingsBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white shadow-lg shadow-violet-600/25 transition">⚙ 設定連線</button>
       </div>
     </header>
@@ -1887,6 +1917,20 @@
       localStorage.setItem(LS_CFG_KEY, JSON.stringify(state.config));
       modal.classList.add("hidden");
       loadDay();
+    });
+
+    // Theme Toggle
+    const LS_THEME_KEY = "daylog_theme_v1";
+    function applyTheme(mode) {
+      const isLight = mode === "light";
+      document.body.classList.toggle("light", isLight);
+      document.getElementById("themeBtn").textContent = isLight ? "🌙 深色" : "☀️ 淺色";
+    }
+    applyTheme(localStorage.getItem(LS_THEME_KEY) || "dark");
+    document.getElementById("themeBtn").addEventListener("click", () => {
+      const next = document.body.classList.contains("light") ? "dark" : "light";
+      localStorage.setItem(LS_THEME_KEY, next);
+      applyTheme(next);
     });
 
     // Boot
