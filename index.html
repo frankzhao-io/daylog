@@ -921,6 +921,7 @@
       }
       if (action === "deleteMonthlyRule") {
         db.rules = db.rules.filter((r) => r.id !== payload.id);
+        db.todos = db.todos.filter((t) => !(t.rule_id === payload.id && (t.status === "pending" || t.status === "skipped")));
         saveDemoDb(db);
         return { ok: true };
       }
@@ -1874,8 +1875,17 @@
     };
 
     window.removeRule = async (id) => {
+      const removed = state.rules.find((r) => r.id === id);
       state.rules = state.rules.filter((r) => r.id !== id);
+      state.todos = state.todos.filter((t) => !(t.rule_id === id && (t.status === "pending" || t.status === "skipped")));
+      if (removed) {
+        (state.calendarDays || []).forEach((c) => {
+          c.due_rules = (c.due_rules || []).filter((title) => title !== removed.title);
+        });
+      }
       renderRules();
+      renderTodos();
+      renderCalendar();
       try {
         await apiCall("deleteMonthlyRule", { id });
       } catch (err) {

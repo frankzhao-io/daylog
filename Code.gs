@@ -121,7 +121,7 @@ function doPost(e) {
         result = saveMonthlyRule_(body);
         break;
       case "deleteMonthlyRule":
-        result = deleteRowById_("Monthly_Rules", body.id);
+        result = deleteMonthlyRule_(body.id);
         break;
       case "saveProject":
         result = saveProject_(body);
@@ -1008,6 +1008,19 @@ function deleteRowById_(sheetName, id) {
   if (!target) return { deleted: false, id: String(id) };
   sh.deleteRow(target._row);
   return { deleted: true, id: String(id) };
+}
+
+function deleteMonthlyRule_(ruleId) {
+  const res = deleteRowById_("Monthly_Rules", ruleId);
+  const sheets = ensureSheets_();
+  const todos = readRows_(sheets.Daily_Todos, SHEET_SCHEMAS.Daily_Todos);
+  for (let i = todos.length - 1; i >= 0; i--) {
+    const st = String(todos[i].status || "");
+    if (String(todos[i].rule_id) === String(ruleId) && (st === "pending" || st === "skipped")) {
+      sheets.Daily_Todos.deleteRow(todos[i]._row);
+    }
+  }
+  return res;
 }
 
 function exportAllData_() {
