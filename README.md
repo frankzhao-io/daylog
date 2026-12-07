@@ -1,0 +1,35 @@
+# daylog
+
+Personal low-friction **Monthly / Daily To-Do & Done Log** built for GitHub Pages + Google Apps Script + Google Sheets.
+
+## Key Features
+
+- **Zero-Maintenance Architecture**: Static single-file frontend ([index.html](./index.html)) + Google Apps Script backend ([Code.gs](./Code.gs)) bound to Google Sheets (`Monthly_Rules`, `Daily_Todos`, `Daily_Logs`).
+- **Smart Monthly Rules**: Auto-materializes due monthly tasks into today's list; rules for day 29–31 automatically trigger on the last day of shorter months.
+- **Anti-Guilt Carry-Over Banner**: Surfaces pending tasks from the past 7 days with 1-click **Bring all to today** or **Archive**.
+- **Low-Friction Done List**: Checking off a todo automatically logs it (and unchecking removes the duplicate auto-log); manual quick-logs support 1-click preset tags (`#刷題`, `#練車`, `#寫程式`, `#運動`, `#帳務`, `#閱讀`, `#雜事`).
+- **Smart Daily Reminder (`sendDailyReminder`)**: Only sends a concise Gmail summary when today actually has pending items or carry-overs, with a direct link to your web app.
+- **CORS-Safe & Optimistic UI**: Uses `text/plain` POST payloads to avoid Apps Script preflight issues, optional `API_TOKEN` auth, JSON backup export, and a built-in `localStorage` demo mode.
+
+## 5-Minute Setup Guide
+
+### 1. Google Sheets + Apps Script (`Code.gs`)
+1. Create a new Google Sheet (e.g., `daylog-db`).
+2. Open **Extensions → Apps Script**, replace the default code with [`Code.gs`](./Code.gs), and save.
+3. *(Optional)* In **Project Settings → Script Properties**, add:
+   - `API_TOKEN`: any personal secret string (recommended if hosting on public GitHub Pages)
+   - `APP_URL`: your GitHub Pages URL (included in daily reminder emails)
+4. Click **Deploy → New deployment**:
+   - Type: **Web app**
+   - Execute as: **Me**
+   - Who has access: **Anyone**
+5. Copy the generated **Web App URL** (`https://script.google.com/macros/s/.../exec`).
+
+### 2. Daily Gmail Reminder Trigger (Optional)
+1. In Apps Script, open **Triggers** (clock icon on the left) → **Add Trigger**.
+2. Choose function: `sendDailyReminder`
+3. Event source: **Time-driven** → **Day timer** → e.g. `8am to 9am`.
+
+### 3. Frontend (`index.html`) on GitHub Pages
+1. Push this repo to GitHub and enable **Settings → Pages → Deploy from a branch (`main` / `/ (root)`)**.
+2. Open your GitHub Pages URL (or open `index.html` directly), click **⚙ 設定連線**, paste your **Web App URL** (and `API_TOKEN` if set), click **測試連線** → **儲存並同步**.

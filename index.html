@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>daylog — 每月／每日 To-Do 與今日完成紀錄</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: { purple: '#8B5CF6', amber: '#F59E0B' }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #07080d;
+      background-image:
+        radial-gradient(circle at 12% 10%, rgba(139, 92, 246, 0.16), transparent 36%),
+        radial-gradient(circle at 88% 18%, rgba(245, 158, 11, 0.12), transparent 34%),
+        radial-gradient(circle at 50% 95%, rgba(139, 92, 246, 0.10), transparent 40%);
+      min-height: 100vh;
+      color: #f4f4f5;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
+    }
+    .glass {
+      background: rgba(255, 255, 255, 0.04);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+    }
+    .glass-soft {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 999px; }
+  </style>
+</head>
+<body class="antialiased selection:bg-violet-500/30">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-6">
+
+    <!-- Top Navbar -->
+    <header class="glass rounded-2xl px-4 py-3.5 mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-500 to-amber-500 flex items-center justify-center font-bold text-white shadow-lg shadow-violet-500/20">D</div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg font-bold tracking-tight text-white">daylog</h1>
+            <span id="modeBadge" class="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">本機試用模式</span>
+            <span id="syncBadge" class="hidden text-[11px] px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/30 animate-pulse">同步中...</span>
+          </div>
+          <p class="text-xs text-zinc-400">低阻力每月例行 × 每日待辦 × 今日完成紀錄</p>
+        </div>
+      </div>
+
+      <!-- Date Navigator -->
+      <div class="flex items-center gap-1.5 bg-black/30 border border-white/10 rounded-xl p-1">
+        <button id="prevDayBtn" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-300 hover:bg-white/10 transition">◀ 前一天</button>
+        <input id="datePicker" type="date" class="bg-transparent text-sm font-semibold text-white px-2 py-1 focus:outline-none [color-scheme:dark]" />
+        <button id="nextDayBtn" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-300 hover:bg-white/10 transition">後一天 ▶</button>
+        <button id="todayBtn" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-violet-500/20 text-violet-300 hover:bg-violet-500/30 transition">今天</button>
+      </div>
+
+      <!-- Actions -->
+      <div class="flex items-center gap-2">
+        <button id="refreshBtn" class="px-3 py-1.5 rounded-xl text-xs font-medium glass-soft hover:bg-white/10 text-zinc-200 transition">↻ 重新整理</button>
+        <button id="exportBtn" class="px-3 py-1.5 rounded-xl text-xs font-medium glass-soft hover:bg-white/10 text-zinc-200 transition">↓ 匯出 JSON</button>
+        <button id="settingsBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white shadow-lg shadow-violet-600/25 transition">⚙ 設定連線</button>
+      </div>
+    </header>
+
+    <!-- Mobile Tab Switcher -->
+    <div class="grid grid-cols-3 gap-2 mb-4 lg:hidden">
+      <button data-tab="monthly" class="mob-tab py-2 rounded-xl text-xs font-semibold glass-soft text-zinc-400">每月固定</button>
+      <button data-tab="todos" class="mob-tab py-2 rounded-xl text-xs font-semibold bg-violet-600/25 border border-violet-500/40 text-violet-200">今日待辦</button>
+      <button data-tab="logs" class="mob-tab py-2 rounded-xl text-xs font-semibold glass-soft text-zinc-400">今日完成</button>
+    </div>
+
+    <!-- Main 3-Column Grid -->
+    <main class="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+
+      <!-- Column 1: Monthly Rules -->
+      <section id="col-monthly" class="hidden lg:block glass rounded-2xl p-4 sm:p-5">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h2 class="text-sm font-bold text-white flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+              每月固定清單
+            </h2>
+            <p class="text-[11px] text-zinc-400 mt-0.5">小月無 31 號時，自動於月底最後一天觸發</p>
+          </div>
+          <span id="rulesCount" class="text-xs font-mono text-zinc-400">0</span>
+        </div>
+
+        <form id="addRuleForm" class="flex gap-2 mb-4">
+          <input id="ruleDayInput" type="number" min="1" max="31" value="1" title="每月幾號"
+            class="w-16 rounded-xl bg-black/30 border border-white/10 px-2.5 py-2 text-sm text-center text-amber-300 font-semibold focus:outline-none focus:border-amber-400" />
+          <input id="ruleTitleInput" type="text" placeholder="每月幾號要做什麼..."
+            class="flex-1 min-w-0 rounded-xl bg-black/30 border border-white/10 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-violet-400" />
+          <button type="submit" class="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-300 text-xs font-semibold transition shrink-0">新增</button>
+        </form>
+
+        <div id="rulesList" class="space-y-2 max-h-[62vh] overflow-y-auto pr-1"></div>
+      </section>
+
+      <!-- Column 2: Daily Todos -->
+      <section id="col-todos" class="glass rounded-2xl p-4 sm:p-5">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h2 class="text-sm font-bold text-white flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-violet-400"></span>
+              今日 To-Do List
+            </h2>
+            <p id="todoProgressText" class="text-[11px] text-zinc-400 mt-0.5">0 / 0 已完成</p>
+          </div>
+          <span id="todoPctBadge" class="text-xs font-mono px-2 py-0.5 rounded-lg bg-violet-500/15 text-violet-300 border border-violet-500/25">0%</span>
+        </div>
+
+        <!-- Carry-over Banner (Only shown when past 7 days have pending tasks) -->
+        <div id="carryOverBox" class="hidden mb-4 rounded-xl bg-amber-500/10 border border-amber-500/30 p-3">
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <span id="carryOverTitle" class="text-xs font-semibold text-amber-300">昨日／近期未完成（0 項）</span>
+            <div class="flex gap-1.5">
+              <button id="carryMoveAllBtn" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/25 hover:bg-amber-500/35 text-amber-200 transition">全部帶到今天</button>
+              <button id="carryArchiveAllBtn" class="px-2 py-1 rounded-lg text-[11px] font-medium bg-white/5 hover:bg-white/10 text-zinc-300 transition">歸檔忽略</button>
+            </div>
+          </div>
+          <ul id="carryOverPreview" class="space-y-1 text-xs text-zinc-300 max-h-24 overflow-y-auto"></ul>
+        </div>
+
+        <form id="addTodoForm" class="flex gap-2 mb-4">
+          <input id="todoTitleInput" type="text" placeholder="新增今日待辦，按 Enter 送出..."
+            class="flex-1 min-w-0 rounded-xl bg-black/30 border border-white/10 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-violet-400" />
+          <button type="submit" class="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold transition shrink-0">加入</button>
+        </form>
+
+        <div id="todosList" class="space-y-2 max-h-[58vh] overflow-y-auto pr-1"></div>
+      </section>
+
+      <!-- Column 3: Daily Done Logs -->
+      <section id="col-logs" class="hidden lg:block glass rounded-2xl p-4 sm:p-5">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h2 class="text-sm font-bold text-white flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+              今日做了什麼 (Done List)
+            </h2>
+            <p class="text-[11px] text-zinc-400 mt-0.5">打勾會自動彙整，也可點標籤快速補記</p>
+          </div>
+          <span id="logsCount" class="text-xs font-mono text-zinc-400">0</span>
+        </div>
+
+        <!-- Quick Tag Chips -->
+        <div id="tagChips" class="flex flex-wrap gap-1.5 mb-2.5"></div>
+
+        <form id="addLogForm" class="flex gap-2 mb-4">
+          <input id="logTitleInput" type="text" placeholder="今天還做了什麼？按 Enter 記下..."
+            class="flex-1 min-w-0 rounded-xl bg-black/30 border border-white/10 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-400" />
+          <button type="submit" class="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-emerald-300 text-xs font-semibold transition shrink-0">記一筆</button>
+        </form>
+
+        <div id="logsList" class="space-y-2 max-h-[55vh] overflow-y-auto pr-1"></div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass rounded-2xl max-w-md w-full p-5 border border-white/15">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-bold text-white">連線設定（Google Apps Script）</h3>
+        <button id="closeSettingsBtn" class="text-zinc-400 hover:text-white text-lg leading-none">×</button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-medium text-zinc-300 mb-1">Apps Script Web App URL</label>
+          <input id="gasUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec"
+            class="w-full rounded-xl bg-black/40 border border-white/10 px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-400" />
+          <p class="text-[11px] text-zinc-500 mt-1">留空則使用本機 localStorage 試用模式；僅存於你的瀏覽器。</p>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-zinc-300 mb-1">Secret Token（選填）</label>
+          <input id="gasTokenInput" type="password" placeholder="若 GAS 有設定 Script Property: API_TOKEN"
+            class="w-full rounded-xl bg-black/40 border border-white/10 px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-400" />
+        </div>
+        <div id="settingsStatus" class="text-xs min-h-[18px]"></div>
+        <div class="flex justify-end gap-2 pt-1">
+          <button id="testConnBtn" type="button" class="px-3 py-2 rounded-xl text-xs font-medium glass-soft hover:bg-white/10 text-zinc-200">測試連線</button>
+          <button id="saveSettingsBtn" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white">儲存並同步</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl text-xs font-medium glass border border-white/15 text-white shadow-2xl"></div>
+
+  <script>
+    const PRESET_TAGS = ["刷題", "練車", "寫程式", "運動", "帳務", "閱讀", "雜事"];
+    const LS_CFG_KEY = "daylog_config_v1";
+    const LS_DEMO_KEY = "daylog_demo_db_v1";
+
+    const state = {
+      date: formatLocalDate(new Date()),
+      selectedTag: "",
+      activeTab: "todos",
+      todos: [],
+      carryOver: [],
+      logs: [],
+      rules: [],
+      config: loadConfig(),
+    };
+
+    function formatLocalDate(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    }
+
+    function shiftDate(dateStr, delta) {
+      const [y, m, d] = dateStr.split("-").map(Number);
+      return formatLocalDate(new Date(y, m - 1, d + delta));
+    }
+
+    function genId(prefix) {
+      return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    }
+
+    function loadConfig() {
+      try {
+        return JSON.parse(localStorage.getItem(LS_CFG_KEY) || "{}") || {};
+      } catch {
+        return {};
+      }
+    }
+
+    function isRemoteMode() {
+      return Boolean(state.config.gasUrl && state.config.gasUrl.trim().startsWith("http"));
+    }
+
+    function showToast(msg, isErr = false) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.className = `fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl text-xs font-medium glass border shadow-2xl ${
+        isErr ? "border-red-500/40 text-red-200" : "border-violet-500/40 text-zinc-100"
+      }`;
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.add("hidden"), 2600);
+    }
+
+    function setSyncing(on) {
+      document.getElementById("syncBadge").classList.toggle("hidden", !on);
+    }
+
+    // --- Local Demo DB Fallback (when GAS URL is not configured) ---
+    function loadDemoDb() {
+      try {
+        const raw = localStorage.getItem(LS_DEMO_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch {}
+      const today = formatLocalDate(new Date());
+      const seed = {
+        rules: [
+          { id: "mr_demo_1", day_of_month: 5, title: "繳交信用卡帳單", active: true },
+          { id: "mr_demo_2", day_of_month: 25, title: "檢視雲端備份與帳務", active: true },
+        ],
+        todos: [
+          { id: "td_demo_1", date: today, title: "設定 Google Apps Script 並貼上 Web App URL", source: "manual", rule_id: "", status: "pending", done_at: "" },
+        ],
+        logs: [],
+      };
+      localStorage.setItem(LS_DEMO_KEY, JSON.stringify(seed));
+      return seed;
+    }
+
+    function saveDemoDb(db) {
+      localStorage.setItem(LS_DEMO_KEY, JSON.stringify(db));
+    }
+
+    function isRuleDue(ruleDay, dateStr) {
+      const [y, m, d] = dateStr.split("-").map(Number);
+      const dim = new Date(y, m, 0).getDate();
+      return Number(ruleDay) === d || (Number(ruleDay) > dim && d === dim);
+    }
+
+    function demoDispatch(action, payload = {}) {
+      const db = loadDemoDb();
+      const dateStr = payload.date || state.date;
+      const nowIso = new Date().toISOString();
+
+      if (action === "getToday") {
+        db.rules.forEach((r) => {
+          if (r.active && isRuleDue(r.day_of_month, dateStr)) {
+            const exists = db.todos.some((t) => t.date === dateStr && t.source === "monthly" && t.rule_id === r.id);
+            if (!exists) {
+              db.todos.push({ id: genId("td"), date: dateStr, title: r.title, source: "monthly", rule_id: r.id, status: "pending", done_at: "" });
+            }
+          }
+        });
+        saveDemoDb(db);
+        const minCarry = shiftDate(dateStr, -7);
+        return {
+          ok: true,
+          date: dateStr,
+          todos: db.todos.filter((t) => t.date === dateStr && t.status !== "archived"),
+          carry_over_todos: db.todos.filter((t) => t.status === "pending" && t.date < dateStr && t.date >= minCarry),
+          logs: db.logs.filter((l) => l.date === dateStr),
+          monthly_rules: db.rules.slice().sort((a, b) => a.day_of_month - b.day_of_month),
+        };
+      }
+      if (action === "addTodo") {
+        const todo = { id: genId("td"), date: dateStr, title: payload.title, source: "manual", rule_id: "", status: "pending", done_at: "" };
+        db.todos.push(todo);
+        saveDemoDb(db);
+        return { ok: true, todo };
+      }
+      if (action === "toggleTodo") {
+        const t = db.todos.find((x) => x.id === payload.id);
+        if (t) {
+          t.status = t.status === "done" ? "pending" : "done";
+          t.done_at = t.status === "done" ? nowIso : "";
+          if (t.status === "done") {
+            if (!db.logs.some((l) => l.todo_id === t.id && l.date === t.date)) {
+              db.logs.push({ id: genId("lg"), date: t.date, title: t.title, source: "todo", todo_id: t.id, tag: t.source === "monthly" ? "每月例行" : "待辦完成", created_at: nowIso });
+            }
+          } else {
+            db.logs = db.logs.filter((l) => l.todo_id !== t.id);
+          }
+          saveDemoDb(db);
+        }
+        return { ok: true };
+      }
+      if (action === "postponeTodo") {
+        const t = db.todos.find((x) => x.id === payload.id);
+        if (t) {
+          t.date = payload.target_date || shiftDate(t.date, 1);
+          saveDemoDb(db);
+        }
+        return { ok: true };
+      }
+      if (action === "carryOverTodos") {
+        const set = new Set(payload.ids || []);
+        db.todos.forEach((t) => {
+          if (set.has(t.id)) {
+            if (payload.mode === "archive") t.status = "archived";
+            else t.date = payload.target_date || dateStr;
+          }
+        });
+        saveDemoDb(db);
+        return { ok: true };
+      }
+      if (action === "deleteTodo") {
+        db.todos = db.todos.filter((t) => t.id !== payload.id);
+        saveDemoDb(db);
+        return { ok: true };
+      }
+      if (action === "addLog") {
+        const log = { id: genId("lg"), date: dateStr, title: payload.title, source: "manual", todo_id: "", tag: payload.tag || "", created_at: nowIso };
+        db.logs.push(log);
+        saveDemoDb(db);
+        return { ok: true, log };
+      }
+      if (action === "deleteLog") {
+        db.logs = db.logs.filter((l) => l.id !== payload.id);
+        saveDemoDb(db);
+        return { ok: true };
+      }
+      if (action === "saveMonthlyRule") {
+        if (payload.id) {
+          const r = db.rules.find((x) => x.id === payload.id);
+          if (r) {
+            if (payload.active !== undefined) r.active = Boolean(payload.active);
+            if (payload.title) r.title = payload.title;
+            if (payload.day_of_month) r.day_of_month = Number(payload.day_of_month);
+          }
+        } else {
+          db.rules.push({ id: genId("mr"), day_of_month: Number(payload.day_of_month), title: payload.title, active: true });
+        }
+        saveDemoDb(db);
+        return { ok: true };
+      }
+      if (action === "deleteMonthlyRule") {
+        db.rules = db.rules.filter((r) => r.id !== payload.id);
+        saveDemoDb(db);
+        return { ok: true };
+      }
+      return { ok: false, error: "Unknown action" };
+    }
+
+    // --- Unified API Client (uses text/plain to avoid GAS CORS preflight) ---
+    async function apiCall(action, payload = {}, showSpinner = true) {
+      if (!isRemoteMode()) {
+        return demoDispatch(action, payload);
+      }
+      if (showSpinner) setSyncing(true);
+      try {
+        const res = await fetch(state.config.gasUrl.trim(), {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            action,
+            date: state.date,
+            token: state.config.gasToken || "",
+            ...payload,
+          }),
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || "Apps Script 回傳錯誤");
+        return data;
+      } finally {
+        if (showSpinner) setSyncing(false);
+      }
+    }
+
+    async function loadDay(dateStr = state.date) {
+      state.date = dateStr;
+      document.getElementById("datePicker").value = dateStr;
+      updateModeBadge();
+      try {
+        const data = await apiCall("getToday", { date: dateStr });
+        state.todos = data.todos || [];
+        state.carryOver = data.carry_over_todos || [];
+        state.logs = data.logs || [];
+        state.rules = data.monthly_rules || [];
+        renderAll();
+      } catch (err) {
+        showToast("同步失敗：" + err.message, true);
+      }
+    }
+
+    function updateModeBadge() {
+      const badge = document.getElementById("modeBadge");
+      if (isRemoteMode()) {
+        badge.textContent = "Google Sheets 已連線";
+        badge.className = "text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30";
+      } else {
+        badge.textContent = "本機試用模式";
+        badge.className = "text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30";
+      }
+    }
+
+    function esc(str) {
+      return String(str || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function renderAll() {
+      renderRules();
+      renderCarryOver();
+      renderTodos();
+      renderLogs();
+      renderTagChips();
+    }
+
+    function renderRules() {
+      const list = document.getElementById("rulesList");
+      document.getElementById("rulesCount").textContent = `${state.rules.length} 條`;
+      if (!state.rules.length) {
+        list.innerHTML = `<div class="text-xs text-zinc-500 py-6 text-center">尚無每月規則，在上方新增每月固定提醒</div>`;
+        return;
+      }
+      list.innerHTML = state.rules.map((r) => `
+        <div class="glass-soft rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 ${r.active ? "" : "opacity-50"}">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/25 shrink-0">每月 ${r.day_of_month} 號</span>
+            <span class="text-sm text-zinc-100 truncate">${esc(r.title)}</span>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button onclick="toggleRule('${r.id}', ${!r.active})" class="w-9 h-5 rounded-full transition relative ${r.active ? "bg-violet-600" : "bg-zinc-700"}" title="啟用／停用">
+              <span class="block w-3.5 h-3.5 rounded-full bg-white transition transform ${r.active ? "translate-x-4" : "translate-x-1"}"></span>
+            </button>
+            <button onclick="removeRule('${r.id}')" class="text-zinc-500 hover:text-red-400 text-sm px-1" title="刪除">×</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function renderCarryOver() {
+      const box = document.getElementById("carryOverBox");
+      if (!state.carryOver.length) {
+        box.classList.add("hidden");
+        return;
+      }
+      box.classList.remove("hidden");
+      document.getElementById("carryOverTitle").textContent = `昨日／近期未完成（${state.carryOver.length} 項）`;
+      document.getElementById("carryOverPreview").innerHTML = state.carryOver.map((t) =>
+        `<li class="flex items-center justify-between gap-2"><span class="truncate">• ${esc(t.title)}</span><span class="text-[10px] text-amber-300/80 font-mono shrink-0">${t.date}</span></li>`
+      ).join("");
+    }
+
+    function renderTodos() {
+      const list = document.getElementById("todosList");
+      const total = state.todos.length;
+      const done = state.todos.filter((t) => t.status === "done").length;
+      const pct = total ? Math.round((done / total) * 100) : 0;
+      document.getElementById("todoProgressText").textContent = `${done} / ${total} 已完成`;
+      document.getElementById("todoPctBadge").textContent = `${pct}%`;
+
+      if (!total) {
+        list.innerHTML = `<div class="text-xs text-zinc-500 py-8 text-center">今天沒有待辦，輕裝上陣或新增一項吧 ✨</div>`;
+        return;
+      }
+      const sorted = state.todos.slice().sort((a, b) => (a.status === b.status ? 0 : a.status === "pending" ? -1 : 1));
+      list.innerHTML = sorted.map((t) => {
+        const isDone = t.status === "done";
+        const srcBadge = t.source === "monthly"
+          ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/25 shrink-0">每月例行</span>`
+          : `<span class="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/25 shrink-0">今日新增</span>`;
+        return `
+          <div class="glass-soft rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 group transition hover:border-white/15">
+            <button onclick="toggleTodo('${t.id}')" class="flex items-center gap-2.5 min-w-0 flex-1 text-left">
+              <span class="w-5 h-5 rounded-lg border flex items-center justify-center shrink-0 transition ${isDone ? "bg-violet-600 border-violet-500 text-white" : "border-zinc-600 hover:border-violet-400"}">
+                ${isDone ? "✓" : ""}
+              </span>
+              <span class="text-sm truncate ${isDone ? "line-through text-zinc-500" : "text-zinc-100"}">${esc(t.title)}</span>
+              ${srcBadge}
+            </button>
+            <div class="flex items-center gap-1 shrink-0">
+              ${!isDone ? `<button onclick="postponeTodo('${t.id}')" class="px-2 py-1 rounded-lg text-[11px] bg-white/5 hover:bg-amber-500/20 text-zinc-300 hover:text-amber-200 transition" title="順延到明天">順延</button>` : ""}
+              <button onclick="removeTodo('${t.id}')" class="text-zinc-500 hover:text-red-400 text-sm px-1" title="刪除">×</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderTagChips() {
+      const wrap = document.getElementById("tagChips");
+      wrap.innerHTML = PRESET_TAGS.map((tag) => {
+        const active = state.selectedTag === tag;
+        return `<button type="button" onclick="selectTag('${tag}')" class="px-2.5 py-1 rounded-full text-[11px] font-medium transition border ${
+          active ? "bg-emerald-500/25 border-emerald-400/50 text-emerald-200" : "bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10"
+        }">#${tag}</button>`;
+      }).join("");
+    }
+
+    function renderLogs() {
+      const list = document.getElementById("logsList");
+      document.getElementById("logsCount").textContent = `${state.logs.length} 筆`;
+      if (!state.logs.length) {
+        list.innerHTML = `<div class="text-xs text-zinc-500 py-8 text-center">打勾完成任務或選個 Tag 記下一件事！</div>`;
+        return;
+      }
+      list.innerHTML = state.logs.slice().reverse().map((l) => {
+        const tagBadge = l.tag
+          ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 shrink-0">#${esc(l.tag)}</span>`
+          : "";
+        return `
+          <div class="glass-soft rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-emerald-400 text-xs shrink-0">●</span>
+              <span class="text-sm text-zinc-100 truncate">${esc(l.title)}</span>
+              ${tagBadge}
+            </div>
+            ${l.source === "manual" ? `<button onclick="removeLog('${l.id}')" class="text-zinc-500 hover:text-red-400 text-sm px-1 shrink-0" title="刪除">×</button>` : ""}
+          </div>
+        `;
+      }).join("");
+    }
+
+    // --- Optimistic Interactive Actions ---
+    window.selectTag = (tag) => {
+      state.selectedTag = state.selectedTag === tag ? "" : tag;
+      renderTagChips();
+      document.getElementById("logTitleInput").focus();
+    };
+
+    window.toggleTodo = async (id) => {
+      const t = state.todos.find((x) => x.id === id);
+      if (!t) return;
+      const prevStatus = t.status;
+      t.status = prevStatus === "done" ? "pending" : "done";
+      if (t.status === "done") {
+        if (!state.logs.some((l) => l.todo_id === id)) {
+          state.logs.push({ id: "tmp_" + id, date: state.date, title: t.title, source: "todo", todo_id: id, tag: t.source === "monthly" ? "每月例行" : "待辦完成" });
+        }
+      } else {
+        state.logs = state.logs.filter((l) => l.todo_id !== id);
+      }
+      renderTodos();
+      renderLogs();
+
+      try {
+        await apiCall("toggleTodo", { id });
+      } catch (err) {
+        showToast("更新失敗，正在還原：" + err.message, true);
+        await loadDay();
+      }
+    };
+
+    window.postponeTodo = async (id) => {
+      const targetDate = shiftDate(state.date, 1);
+      state.todos = state.todos.filter((t) => t.id !== id);
+      renderTodos();
+      showToast(`已順延至 ${targetDate}`);
+      try {
+        await apiCall("postponeTodo", { id, target_date: targetDate });
+      } catch (err) {
+        showToast("順延失敗：" + err.message, true);
+        await loadDay();
+      }
+    };
+
+    window.removeTodo = async (id) => {
+      state.todos = state.todos.filter((t) => t.id !== id);
+      renderTodos();
+      try {
+        await apiCall("deleteTodo", { id });
+      } catch (err) {
+        showToast("刪除失敗：" + err.message, true);
+        await loadDay();
+      }
+    };
+
+    window.removeLog = async (id) => {
+      state.logs = state.logs.filter((l) => l.id !== id);
+      renderLogs();
+      try {
+        await apiCall("deleteLog", { id });
+      } catch (err) {
+        showToast("刪除失敗：" + err.message, true);
+        await loadDay();
+      }
+    };
+
+    window.toggleRule = async (id, nextActive) => {
+      const r = state.rules.find((x) => x.id === id);
+      if (r) r.active = nextActive;
+      renderRules();
+      try {
+        await apiCall("saveMonthlyRule", { id, active: nextActive });
+      } catch (err) {
+        showToast("規則更新失敗：" + err.message, true);
+        await loadDay();
+      }
+    };
+
+    window.removeRule = async (id) => {
+      state.rules = state.rules.filter((r) => r.id !== id);
+      renderRules();
+      try {
+        await apiCall("deleteMonthlyRule", { id });
+      } catch (err) {
+        showToast("刪除規則失敗：" + err.message, true);
+        await loadDay();
+      }
+    };
+
+    // --- Forms & Events ---
+    document.getElementById("addTodoForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const input = document.getElementById("todoTitleInput");
+      const title = input.value.trim();
+      if (!title) return;
+      input.value = "";
+      const tempId = genId("tmp");
+      state.todos.push({ id: tempId, date: state.date, title, source: "manual", rule_id: "", status: "pending" });
+      renderTodos();
+      try {
+        const res = await apiCall("addTodo", { title });
+        if (res.todo) {
+          const idx = state.todos.findIndex((t) => t.id === tempId);
+          if (idx >= 0) state.todos[idx] = res.todo;
+          renderTodos();
+        }
+      } catch (err) {
+        showToast("新增待辦失敗：" + err.message, true);
+        await loadDay();
+      }
+    });
+
+    document.getElementById("addLogForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const input = document.getElementById("logTitleInput");
+      const title = input.value.trim() || (state.selectedTag ? `完成 ${state.selectedTag}` : "");
+      if (!title) return;
+      const tag = state.selectedTag;
+      input.value = "";
+      state.selectedTag = "";
+      renderTagChips();
+
+      const tempId = genId("tmp");
+      state.logs.push({ id: tempId, date: state.date, title, source: "manual", todo_id: "", tag });
+      renderLogs();
+      try {
+        const res = await apiCall("addLog", { title, tag });
+        if (res.log) {
+          const idx = state.logs.findIndex((l) => l.id === tempId);
+          if (idx >= 0) state.logs[idx] = res.log;
+          renderLogs();
+        }
+      } catch (err) {
+        showToast("新增紀錄失敗：" + err.message, true);
+        await loadDay();
+      }
+    });
+
+    document.getElementById("addRuleForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const dayEl = document.getElementById("ruleDayInput");
+      const titleEl = document.getElementById("ruleTitleInput");
+      const day = Math.min(31, Math.max(1, parseInt(dayEl.value || "1", 10)));
+      const title = titleEl.value.trim();
+      if (!title) return;
+      titleEl.value = "";
+      try {
+        await apiCall("saveMonthlyRule", { day_of_month: day, title, active: true });
+        await loadDay();
+      } catch (err) {
+        showToast("新增規則失敗：" + err.message, true);
+      }
+    });
+
+    async function handleCarryOver(mode) {
+      const ids = state.carryOver.map((t) => t.id);
+      if (!ids.length) return;
+      const items = state.carryOver.slice();
+      state.carryOver = [];
+      if (mode === "move") {
+        items.forEach((t) => state.todos.push({ ...t, date: state.date }));
+      }
+      renderCarryOver();
+      renderTodos();
+      try {
+        await apiCall("carryOverTodos", { ids, target_date: state.date, mode });
+        showToast(mode === "move" ? "已將未完待辦帶到今天" : "已歸檔未完待辦");
+      } catch (err) {
+        showToast("操作失敗：" + err.message, true);
+        await loadDay();
+      }
+    }
+
+    document.getElementById("carryMoveAllBtn").addEventListener("click", () => handleCarryOver("move"));
+    document.getElementById("carryArchiveAllBtn").addEventListener("click", () => handleCarryOver("archive"));
+
+    document.getElementById("prevDayBtn").addEventListener("click", () => loadDay(shiftDate(state.date, -1)));
+    document.getElementById("nextDayBtn").addEventListener("click", () => loadDay(shiftDate(state.date, 1)));
+    document.getElementById("todayBtn").addEventListener("click", () => loadDay(formatLocalDate(new Date())));
+    document.getElementById("datePicker").addEventListener("change", (e) => { if (e.target.value) loadDay(e.target.value); });
+    document.getElementById("refreshBtn").addEventListener("click", () => loadDay());
+
+    document.getElementById("exportBtn").addEventListener("click", async () => {
+      let payload = { date: state.date, todos: state.todos, logs: state.logs, monthly_rules: state.rules };
+      if (isRemoteMode()) {
+        try {
+          const url = new URL(state.config.gasUrl.trim());
+          url.searchParams.set("action", "exportAll");
+          if (state.config.gasToken) url.searchParams.set("token", state.config.gasToken);
+          const res = await fetch(url.toString());
+          payload = await res.json();
+        } catch {}
+      }
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `daylog-backup-${state.date}.json`;
+      a.click();
+      showToast("已匯出 JSON 備份");
+    });
+
+    // Mobile tabs
+    document.querySelectorAll(".mob-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tab = btn.dataset.tab;
+        state.activeTab = tab;
+        ["monthly", "todos", "logs"].forEach((k) => {
+          const sec = document.getElementById(`col-${k}`);
+          if (k === tab) sec.classList.remove("hidden");
+          else sec.classList.add("hidden");
+          sec.classList.add("lg:block");
+        });
+        document.querySelectorAll(".mob-tab").forEach((b) => {
+          const active = b.dataset.tab === tab;
+          b.className = active
+            ? "mob-tab py-2 rounded-xl text-xs font-semibold bg-violet-600/25 border border-violet-500/40 text-violet-200"
+            : "mob-tab py-2 rounded-xl text-xs font-semibold glass-soft text-zinc-400";
+        });
+      });
+    });
+
+    // Settings Modal
+    const modal = document.getElementById("settingsModal");
+    document.getElementById("settingsBtn").addEventListener("click", () => {
+      document.getElementById("gasUrlInput").value = state.config.gasUrl || "";
+      document.getElementById("gasTokenInput").value = state.config.gasToken || "";
+      document.getElementById("settingsStatus").textContent = "";
+      modal.classList.remove("hidden");
+    });
+    document.getElementById("closeSettingsBtn").addEventListener("click", () => modal.classList.add("hidden"));
+
+    document.getElementById("testConnBtn").addEventListener("click", async () => {
+      const url = document.getElementById("gasUrlInput").value.trim();
+      const token = document.getElementById("gasTokenInput").value.trim();
+      const st = document.getElementById("settingsStatus");
+      if (!url) { st.textContent = "請先貼上 Web App URL"; st.className = "text-xs text-amber-300"; return; }
+      st.textContent = "測試連線中..."; st.className = "text-xs text-zinc-400";
+      try {
+        const u = new URL(url);
+        u.searchParams.set("action", "ping");
+        if (token) u.searchParams.set("token", token);
+        const r = await fetch(u.toString());
+        const d = await r.json();
+        if (d.ok) {
+          st.textContent = "✓ 連線成功！Apps Script 回應正常。";
+          st.className = "text-xs text-emerald-400";
+        } else {
+          st.textContent = "✗ " + (d.error || "驗證失敗");
+          st.className = "text-xs text-red-400";
+        }
+      } catch (err) {
+        st.textContent = "✗ 連線失敗：" + err.message;
+        st.className = "text-xs text-red-400";
+      }
+    });
+
+    document.getElementById("saveSettingsBtn").addEventListener("click", () => {
+      state.config = {
+        gasUrl: document.getElementById("gasUrlInput").value.trim(),
+        gasToken: document.getElementById("gasTokenInput").value.trim(),
+      };
+      localStorage.setItem(LS_CFG_KEY, JSON.stringify(state.config));
+      modal.classList.add("hidden");
+      loadDay();
+    });
+
+    // Boot
+    loadDay(state.date);
+  </script>
+</body>
+</html>
