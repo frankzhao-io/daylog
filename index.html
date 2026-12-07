@@ -200,7 +200,10 @@
         <div class="glass-soft rounded-xl p-3">
           <div class="flex items-center justify-between mb-2">
             <span class="text-xs font-bold text-emerald-300">🚀 進行中計畫／專案</span>
-            <span id="calProjectsCount" class="text-[11px] font-mono text-zinc-400">0</span>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="openProjectTab()" class="px-2 py-0.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-[10px] font-semibold text-emerald-200">+ 新建</button>
+              <span id="calProjectsCount" class="text-[11px] font-mono text-zinc-400">0</span>
+            </div>
           </div>
           <div id="calProjects" class="space-y-2 max-h-28 overflow-y-auto text-xs"></div>
         </div>
@@ -1354,10 +1357,11 @@
           : "scope-btn py-1.5 rounded-lg text-zinc-400 hover:text-white";
       });
       const isProj = state.todoScope === "project";
-      document.getElementById("addTodoForm").classList.toggle("hidden", isProj);
+      const showTodoInput = state.todoScope === "week" || state.todoScope === "month";
+      document.getElementById("addTodoForm").classList.toggle("hidden", !showTodoInput);
       document.getElementById("addProjectForm").classList.toggle("hidden", !isProj);
       const targetWrap = document.getElementById("todoTargetWrap");
-      if (state.todoScope === "week" || state.todoScope === "month") {
+      if (showTodoInput) {
         targetWrap.classList.remove("hidden");
         targetWrap.classList.add("flex");
       } else {
@@ -1836,6 +1840,14 @@
     };
 
     // --- Forms & Events ---
+    window.openProjectTab = () => {
+      setViewMode("daily");
+      state.todoScope = "project";
+      renderTodos();
+      const inp = document.getElementById("projTitleInput");
+      if (inp) inp.focus();
+    };
+
     document.querySelectorAll(".scope-btn").forEach((b) => b.addEventListener("click", () => {
       state.todoScope = b.dataset.scope;
       renderTodos();
