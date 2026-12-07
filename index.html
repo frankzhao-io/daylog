@@ -183,22 +183,32 @@
             <span>號（小月自動月底）</span>
           </div>
 
-          <div id="ruleOptWeekly" class="hidden flex flex-wrap gap-1.5">
-            <button type="button" data-wd="1" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">一</button>
-            <button type="button" data-wd="2" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">二</button>
-            <button type="button" data-wd="3" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">三</button>
-            <button type="button" data-wd="4" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">四</button>
-            <button type="button" data-wd="5" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">五</button>
-            <button type="button" data-wd="6" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">六</button>
-            <button type="button" data-wd="0" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">日</button>
+          <div id="ruleOptWeekly" class="hidden space-y-2">
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" data-wd="1" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">一</button>
+              <button type="button" data-wd="2" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">二</button>
+              <button type="button" data-wd="3" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">三</button>
+              <button type="button" data-wd="4" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">四</button>
+              <button type="button" data-wd="5" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">五</button>
+              <button type="button" data-wd="6" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">六</button>
+              <button type="button" data-wd="0" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">日</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
+              <span>起</span>
+              <input id="ruleWeeklyStart" type="date" class="rounded-lg bg-black/30 border border-white/10 px-2 py-1 text-xs text-white [color-scheme:dark]" />
+              <span>迄（選填）</span>
+              <input id="ruleWeeklyEnd" type="date" class="rounded-lg bg-black/30 border border-white/10 px-2 py-1 text-xs text-white [color-scheme:dark]" />
+            </div>
           </div>
 
-          <div id="ruleOptInterval" class="hidden flex flex-wrap items-center gap-2 text-xs text-zinc-300">
+          <div id="ruleOptInterval" class="hidden flex flex-wrap items-center gap-1.5 text-xs text-zinc-300">
             <span>每</span>
             <input id="ruleIntervalInput" type="number" min="1" max="365" value="2"
-              class="w-16 rounded-xl bg-black/30 border border-white/10 px-2 py-1.5 text-sm text-center text-amber-300 font-semibold focus:outline-none" />
-            <span>天，從</span>
-            <input id="ruleIntervalStart" type="date" class="rounded-xl bg-black/30 border border-white/10 px-2 py-1 text-xs text-white [color-scheme:dark]" />
+              class="w-14 rounded-xl bg-black/30 border border-white/10 px-2 py-1 text-sm text-center text-amber-300 font-semibold focus:outline-none" />
+            <span>天，起</span>
+            <input id="ruleIntervalStart" type="date" class="rounded-lg bg-black/30 border border-white/10 px-2 py-1 text-xs text-white [color-scheme:dark]" />
+            <span>迄</span>
+            <input id="ruleIntervalEnd" type="date" class="rounded-lg bg-black/30 border border-white/10 px-2 py-1 text-xs text-white [color-scheme:dark]" />
           </div>
 
           <div id="ruleOptRange" class="hidden flex flex-wrap items-center gap-1.5 text-xs text-zinc-300">
@@ -775,20 +785,22 @@
 
     function formatRuleBadge(r) {
       const t = r.rule_type || "monthly";
+      const endSuffix = r.end_date ? ` · 迄${r.end_date.slice(5).replace("-", "/")}` : "";
       if (t === "weekly") {
         const names = { "0": "日", "1": "一", "2": "二", "3": "三", "4": "四", "5": "五", "6": "六" };
         const wds = String(r.weekdays || "").split(",").filter(Boolean).map((d) => names[d] || d).join(",");
-        return `每週 ${wds || "—"}`;
+        return `每週 ${wds || "—"}${endSuffix}`;
       }
       if (t === "interval") {
-        return Number(r.interval_days || 1) === 1 ? "每日固定" : `每 ${r.interval_days} 天`;
+        const base = Number(r.interval_days || 1) === 1 ? "每日固定" : `每 ${r.interval_days} 天`;
+        return `${base}${endSuffix}`;
       }
       if (t === "range") {
         const s = (r.start_date || "").slice(5).replace("-", "/");
         const e = (r.end_date || "").slice(5).replace("-", "/");
         return `${s}~${e} 每日`;
       }
-      return `每月 ${r.day_of_month} 號`;
+      return `每月 ${r.day_of_month} 號${endSuffix}`;
     }
 
     function renderRules() {
@@ -1131,6 +1143,7 @@
       else state.selectedWeekdays.add(wd);
       syncWeekdayChips();
     }));
+    document.getElementById("ruleWeeklyStart").value = state.date;
     document.getElementById("ruleIntervalStart").value = state.date;
     document.getElementById("ruleRangeStart").value = state.date;
     document.getElementById("ruleRangeEnd").value = shiftDate(state.date, 7);
@@ -1150,9 +1163,18 @@
         const wds = Array.from(state.selectedWeekdays).sort((a, b) => a - b);
         if (!wds.length) { showToast("請至少勾選一天星期幾", true); return; }
         payload.weekdays = wds.join(",");
+        const ws = document.getElementById("ruleWeeklyStart").value;
+        const we = document.getElementById("ruleWeeklyEnd").value;
+        if (ws && we && we < ws) { showToast("結束日期不可早於開始日期", true); return; }
+        if (ws) payload.start_date = ws;
+        if (we) payload.end_date = we;
       } else if (state.ruleType === "interval") {
         payload.interval_days = Math.max(1, parseInt(document.getElementById("ruleIntervalInput").value || "1", 10));
-        payload.start_date = document.getElementById("ruleIntervalStart").value || state.date;
+        const is = document.getElementById("ruleIntervalStart").value || state.date;
+        const ie = document.getElementById("ruleIntervalEnd").value;
+        if (ie && ie < is) { showToast("結束日期不可早於開始日期", true); return; }
+        payload.start_date = is;
+        if (ie) payload.end_date = ie;
       } else if (state.ruleType === "range") {
         const s = document.getElementById("ruleRangeStart").value;
         const en = document.getElementById("ruleRangeEnd").value;
