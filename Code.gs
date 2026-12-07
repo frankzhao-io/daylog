@@ -262,7 +262,7 @@ function getTodayData_(dateStr) {
     if (clean.date === dateStr && clean.status !== "archived") {
       todayTodos.push(clean);
     } else if (
-      dateStr <= realTodayStr &&
+      dateStr === realTodayStr &&
       clean.source !== "monthly" &&
       clean.status === "pending" &&
       clean.date < dateStr &&

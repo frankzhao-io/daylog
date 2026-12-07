@@ -352,7 +352,7 @@
     const LS_DEMO_KEY = "daylog_demo_db_v1";
     const LS_TAGS_KEY = "daylog_tags_v1";
     const LS_SPECIAL_KEY = "daylog_special_dates_v1";
-    const LS_CACHE_KEY = "daylog_cache_v1";
+    const LS_CACHE_KEY = "daylog_cache_v2";
     let loadSeq = 0;
 
     const BUILTIN_HOLIDAYS = {
@@ -589,7 +589,7 @@
           ok: true,
           date: dateStr,
           todos: db.todos.filter((t) => t.date === dateStr && t.status !== "archived"),
-          carry_over_todos: dateStr <= realTodayStr
+          carry_over_todos: dateStr === realTodayStr
             ? db.todos.filter((t) => t.source !== "monthly" && t.status === "pending" && t.date < dateStr && t.date >= minCarry)
             : [],
           logs: db.logs.filter((l) => l.date === dateStr),
