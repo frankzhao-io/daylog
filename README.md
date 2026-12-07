@@ -7,7 +7,10 @@ Personal low-friction **Monthly / Daily To-Do & Done Log** built for GitHub Page
 - **Zero-Maintenance Architecture**: Static single-file frontend ([index.html](./index.html)) + Google Apps Script backend ([Code.gs](./Code.gs)) bound to Google Sheets (`Monthly_Rules`, `Daily_Todos`, `Daily_Logs`).
 - **Smart Monthly Rules**: Auto-materializes due monthly tasks into today's list; rules for day 29–31 automatically trigger on the last day of shorter months.
 - **Anti-Guilt Carry-Over Banner**: Surfaces pending tasks from the past 7 days with 1-click **Bring all to today** or **Archive**.
-- **Low-Friction Done List**: Checking off a todo automatically logs it (and unchecking removes the duplicate auto-log); manual quick-logs support 1-click preset tags (`#刷題`, `#練車`, `#寫程式`, `#運動`, `#帳務`, `#閱讀`, `#雜事`).
+- **Low-Friction Done List & Custom Tags**: Checking off a todo automatically logs it (and unchecking removes the duplicate auto-log); manual quick-logs support customizable 1-click preset tags (`#刷題`, `#練車`, `#寫程式`, `#運動`, `#帳務`, `#閱讀`, `#雜事`, plus `+ 自訂`).
+- **Streak, Stats & Monthly Heatmap**: Displays consecutive active days (`streak`), 7-day / monthly completion totals, and an interactive clickable monthly activity heatmap.
+- **Focus Pinning & Inline Edit**: Pin top priority todos (`★`) to the top and edit todo titles inline (`✎`).
+- **PWA Support (`manifest.json`, `icon.svg`)**: Installable to mobile home screens for full-screen standalone usage.
 - **Smart Daily Reminder (`sendDailyReminder`)**: Only sends a concise Gmail summary when today actually has pending items or carry-overs, with a direct link to your web app.
 - **CORS-Safe & Optimistic UI**: Uses `text/plain` POST payloads to avoid Apps Script preflight issues, optional `API_TOKEN` auth, JSON backup export, and a built-in `localStorage` demo mode.
 

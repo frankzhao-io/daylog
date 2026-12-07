@@ -3,6 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#07080d" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
   <title>daylog — 每月／每日 To-Do 與今日完成紀錄</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
@@ -47,7 +53,7 @@
   <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-6">
 
     <!-- Top Navbar -->
-    <header class="glass rounded-2xl px-4 py-3.5 mb-5 flex flex-wrap items-center justify-between gap-3">
+    <header class="glass rounded-2xl px-4 py-3.5 mb-4 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">
         <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-500 to-amber-500 flex items-center justify-center font-bold text-white shadow-lg shadow-violet-500/20">D</div>
         <div>
@@ -75,6 +81,48 @@
         <button id="settingsBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white shadow-lg shadow-violet-600/25 transition">⚙ 設定連線</button>
       </div>
     </header>
+
+    <!-- Stats & Monthly Activity Heatmap Bar -->
+    <section class="glass rounded-2xl px-4 py-3 mb-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2.5">
+        <div class="px-3 py-1.5 rounded-xl glass-soft flex items-center gap-2">
+          <span class="text-sm">🔥</span>
+          <div>
+            <div class="text-[10px] text-zinc-400 leading-none">連續推進</div>
+            <div id="statStreak" class="text-sm font-bold text-amber-300 leading-tight mt-0.5">0 天</div>
+          </div>
+        </div>
+        <div class="px-3 py-1.5 rounded-xl glass-soft flex items-center gap-2">
+          <span class="text-sm">⚡</span>
+          <div>
+            <div class="text-[10px] text-zinc-400 leading-none">近 7 天完成</div>
+            <div id="statWeek" class="text-sm font-bold text-violet-300 leading-tight mt-0.5">0 筆</div>
+          </div>
+        </div>
+        <div class="px-3 py-1.5 rounded-xl glass-soft flex items-center gap-2">
+          <span class="text-sm">📅</span>
+          <div>
+            <div id="statMonthLabel" class="text-[10px] text-zinc-400 leading-none">本月完成</div>
+            <div id="statMonth" class="text-sm font-bold text-emerald-300 leading-tight mt-0.5">0 筆</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex-1 lg:max-w-2xl">
+        <div class="flex items-center justify-between mb-1.5">
+          <span id="heatmapTitle" class="text-[11px] font-medium text-zinc-400">本月打卡熱力圖（點擊日期可跳轉回顧）</span>
+          <div class="flex items-center gap-1 text-[10px] text-zinc-500">
+            <span>少</span>
+            <span class="w-2.5 h-2.5 rounded-sm bg-white/5 border border-white/10"></span>
+            <span class="w-2.5 h-2.5 rounded-sm bg-violet-500/35"></span>
+            <span class="w-2.5 h-2.5 rounded-sm bg-violet-500/70"></span>
+            <span class="w-2.5 h-2.5 rounded-sm bg-amber-400"></span>
+            <span>多</span>
+          </div>
+        </div>
+        <div id="heatmapGrid" class="flex flex-wrap gap-1"></div>
+      </div>
+    </section>
 
     <!-- Mobile Tab Switcher -->
     <div class="grid grid-cols-3 gap-2 mb-4 lg:hidden">
@@ -107,7 +155,7 @@
           <button type="submit" class="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-300 text-xs font-semibold transition shrink-0">新增</button>
         </form>
 
-        <div id="rulesList" class="space-y-2 max-h-[62vh] overflow-y-auto pr-1"></div>
+        <div id="rulesList" class="space-y-2 max-h-[56vh] overflow-y-auto pr-1"></div>
       </section>
 
       <!-- Column 2: Daily Todos -->
@@ -118,7 +166,7 @@
               <span class="w-2 h-2 rounded-full bg-violet-400"></span>
               今日 To-Do List
             </h2>
-            <p id="todoProgressText" class="text-[11px] text-zinc-400 mt-0.5">0 / 0 已完成</p>
+            <p id="todoProgressText" class="text-[11px] text-zinc-400 mt-0.5">0 / 0 已完成 · ★ 可置頂今日焦點</p>
           </div>
           <span id="todoPctBadge" class="text-xs font-mono px-2 py-0.5 rounded-lg bg-violet-500/15 text-violet-300 border border-violet-500/25">0%</span>
         </div>
@@ -141,7 +189,7 @@
           <button type="submit" class="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold transition shrink-0">加入</button>
         </form>
 
-        <div id="todosList" class="space-y-2 max-h-[58vh] overflow-y-auto pr-1"></div>
+        <div id="todosList" class="space-y-2 max-h-[54vh] overflow-y-auto pr-1"></div>
       </section>
 
       <!-- Column 3: Daily Done Logs -->
@@ -152,13 +200,13 @@
               <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
               今日做了什麼 (Done List)
             </h2>
-            <p class="text-[11px] text-zinc-400 mt-0.5">打勾會自動彙整，也可點標籤快速補記</p>
+            <p class="text-[11px] text-zinc-400 mt-0.5">打勾自動彙整，也可點選或自訂標籤快記</p>
           </div>
           <span id="logsCount" class="text-xs font-mono text-zinc-400">0</span>
         </div>
 
-        <!-- Quick Tag Chips -->
-        <div id="tagChips" class="flex flex-wrap gap-1.5 mb-2.5"></div>
+        <!-- Quick Tag Chips (Customisable) -->
+        <div id="tagChips" class="flex flex-wrap items-center gap-1.5 mb-2.5"></div>
 
         <form id="addLogForm" class="flex gap-2 mb-4">
           <input id="logTitleInput" type="text" placeholder="今天還做了什麼？按 Enter 記下..."
@@ -166,7 +214,7 @@
           <button type="submit" class="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-emerald-300 text-xs font-semibold transition shrink-0">記一筆</button>
         </form>
 
-        <div id="logsList" class="space-y-2 max-h-[55vh] overflow-y-auto pr-1"></div>
+        <div id="logsList" class="space-y-2 max-h-[51vh] overflow-y-auto pr-1"></div>
       </section>
 
     </main>
@@ -204,18 +252,21 @@
   <div id="toast" class="hidden fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl text-xs font-medium glass border border-white/15 text-white shadow-2xl"></div>
 
   <script>
-    const PRESET_TAGS = ["刷題", "練車", "寫程式", "運動", "帳務", "閱讀", "雜事"];
+    const DEFAULT_TAGS = ["刷題", "練車", "寫程式", "運動", "帳務", "閱讀", "雜事"];
     const LS_CFG_KEY = "daylog_config_v1";
     const LS_DEMO_KEY = "daylog_demo_db_v1";
+    const LS_TAGS_KEY = "daylog_tags_v1";
 
     const state = {
       date: formatLocalDate(new Date()),
       selectedTag: "",
       activeTab: "todos",
+      tags: loadTags(),
       todos: [],
       carryOver: [],
       logs: [],
       rules: [],
+      stats: { streak: 0, week_done: 0, month_done: 0, month_heatmap: {} },
       config: loadConfig(),
     };
 
@@ -236,11 +287,19 @@
     }
 
     function loadConfig() {
+      try { return JSON.parse(localStorage.getItem(LS_CFG_KEY) || "{}") || {}; } catch { return {}; }
+    }
+
+    function loadTags() {
       try {
-        return JSON.parse(localStorage.getItem(LS_CFG_KEY) || "{}") || {};
-      } catch {
-        return {};
-      }
+        const saved = JSON.parse(localStorage.getItem(LS_TAGS_KEY) || "null");
+        if (Array.isArray(saved) && saved.length) return saved;
+      } catch {}
+      return DEFAULT_TAGS.slice();
+    }
+
+    function saveTags() {
+      localStorage.setItem(LS_TAGS_KEY, JSON.stringify(state.tags));
     }
 
     function isRemoteMode() {
@@ -261,7 +320,7 @@
       document.getElementById("syncBadge").classList.toggle("hidden", !on);
     }
 
-    // --- Local Demo DB Fallback (when GAS URL is not configured) ---
+    // --- Local Demo DB Fallback ---
     function loadDemoDb() {
       try {
         const raw = localStorage.getItem(LS_DEMO_KEY);
@@ -274,7 +333,7 @@
           { id: "mr_demo_2", day_of_month: 25, title: "檢視雲端備份與帳務", active: true },
         ],
         todos: [
-          { id: "td_demo_1", date: today, title: "設定 Google Apps Script 並貼上 Web App URL", source: "manual", rule_id: "", status: "pending", done_at: "" },
+          { id: "td_demo_1", date: today, title: "設定 Google Apps Script 並貼上 Web App URL", source: "manual", rule_id: "", status: "pending", done_at: "", pinned: true },
         ],
         logs: [],
       };
@@ -292,6 +351,31 @@
       return Number(ruleDay) === d || (Number(ruleDay) > dim && d === dim);
     }
 
+    function computeDemoStats(allLogs, viewDateStr) {
+      const counts = {};
+      allLogs.forEach((l) => { if (l.date) counts[l.date] = (counts[l.date] || 0) + 1; });
+      const todayStr = formatLocalDate(new Date());
+      let streak = 0;
+      let cursor = counts[todayStr] > 0 ? todayStr : shiftDate(todayStr, -1);
+      while (counts[cursor] > 0) {
+        streak += 1;
+        cursor = shiftDate(cursor, -1);
+      }
+      const weekStart = shiftDate(todayStr, -6);
+      let weekDone = 0;
+      let monthDone = 0;
+      const monthPrefix = viewDateStr.slice(0, 7);
+      const monthHeatmap = {};
+      Object.keys(counts).forEach((d) => {
+        if (d >= weekStart && d <= todayStr) weekDone += counts[d];
+        if (d.slice(0, 7) === monthPrefix) {
+          monthDone += counts[d];
+          monthHeatmap[d] = counts[d];
+        }
+      });
+      return { streak, week_done: weekDone, month_done: monthDone, month_heatmap: monthHeatmap };
+    }
+
     function demoDispatch(action, payload = {}) {
       const db = loadDemoDb();
       const dateStr = payload.date || state.date;
@@ -302,7 +386,7 @@
           if (r.active && isRuleDue(r.day_of_month, dateStr)) {
             const exists = db.todos.some((t) => t.date === dateStr && t.source === "monthly" && t.rule_id === r.id);
             if (!exists) {
-              db.todos.push({ id: genId("td"), date: dateStr, title: r.title, source: "monthly", rule_id: r.id, status: "pending", done_at: "" });
+              db.todos.push({ id: genId("td"), date: dateStr, title: r.title, source: "monthly", rule_id: r.id, status: "pending", done_at: "", pinned: false });
             }
           }
         });
@@ -315,13 +399,23 @@
           carry_over_todos: db.todos.filter((t) => t.status === "pending" && t.date < dateStr && t.date >= minCarry),
           logs: db.logs.filter((l) => l.date === dateStr),
           monthly_rules: db.rules.slice().sort((a, b) => a.day_of_month - b.day_of_month),
+          stats: computeDemoStats(db.logs, dateStr),
         };
       }
       if (action === "addTodo") {
-        const todo = { id: genId("td"), date: dateStr, title: payload.title, source: "manual", rule_id: "", status: "pending", done_at: "" };
+        const todo = { id: genId("td"), date: dateStr, title: payload.title, source: "manual", rule_id: "", status: "pending", done_at: "", pinned: false };
         db.todos.push(todo);
         saveDemoDb(db);
         return { ok: true, todo };
+      }
+      if (action === "updateTodo") {
+        const t = db.todos.find((x) => x.id === payload.id);
+        if (t) {
+          if (payload.title !== undefined) t.title = payload.title;
+          if (payload.pinned !== undefined) t.pinned = Boolean(payload.pinned);
+          saveDemoDb(db);
+        }
+        return { ok: true };
       }
       if (action === "toggleTodo") {
         const t = db.todos.find((x) => x.id === payload.id);
@@ -341,10 +435,7 @@
       }
       if (action === "postponeTodo") {
         const t = db.todos.find((x) => x.id === payload.id);
-        if (t) {
-          t.date = payload.target_date || shiftDate(t.date, 1);
-          saveDemoDb(db);
-        }
+        if (t) { t.date = payload.target_date || shiftDate(t.date, 1); saveDemoDb(db); }
         return { ok: true };
       }
       if (action === "carryOverTodos") {
@@ -396,23 +487,32 @@
       return { ok: false, error: "Unknown action" };
     }
 
-    // --- Unified API Client (uses text/plain to avoid GAS CORS preflight) ---
+    // --- Unified API Client (GET for reads, text/plain POST for mutations) ---
     async function apiCall(action, payload = {}, showSpinner = true) {
       if (!isRemoteMode()) {
         return demoDispatch(action, payload);
       }
       if (showSpinner) setSyncing(true);
       try {
-        const res = await fetch(state.config.gasUrl.trim(), {
-          method: "POST",
-          headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({
-            action,
-            date: state.date,
-            token: state.config.gasToken || "",
-            ...payload,
-          }),
-        });
+        let res;
+        if (action === "getToday") {
+          const u = new URL(state.config.gasUrl.trim());
+          u.searchParams.set("action", "getToday");
+          u.searchParams.set("date", payload.date || state.date);
+          if (state.config.gasToken) u.searchParams.set("token", state.config.gasToken);
+          res = await fetch(u.toString());
+        } else {
+          res = await fetch(state.config.gasUrl.trim(), {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+              action,
+              date: state.date,
+              token: state.config.gasToken || "",
+              ...payload,
+            }),
+          });
+        }
         const data = await res.json();
         if (!data.ok) throw new Error(data.error || "Apps Script 回傳錯誤");
         return data;
@@ -431,6 +531,7 @@
         state.carryOver = data.carry_over_todos || [];
         state.logs = data.logs || [];
         state.rules = data.monthly_rules || [];
+        state.stats = data.stats || { streak: 0, week_done: 0, month_done: 0, month_heatmap: {} };
         renderAll();
       } catch (err) {
         showToast("同步失敗：" + err.message, true);
@@ -453,12 +554,40 @@
     }
 
     function renderAll() {
+      renderStatsAndHeatmap();
       renderRules();
       renderCarryOver();
       renderTodos();
       renderLogs();
       renderTagChips();
     }
+
+    function renderStatsAndHeatmap() {
+      const st = state.stats || {};
+      document.getElementById("statStreak").textContent = `${st.streak || 0} 天`;
+      document.getElementById("statWeek").textContent = `${st.week_done || 0} 筆`;
+      document.getElementById("statMonth").textContent = `${st.month_done || 0} 筆`;
+
+      const [y, m] = state.date.split("-").map(Number);
+      document.getElementById("statMonthLabel").textContent = `${y}/${String(m).padStart(2, "0")} 完成`;
+      const daysInMonth = new Date(y, m, 0).getDate();
+      const map = st.month_heatmap || {};
+      const grid = document.getElementById("heatmapGrid");
+      const cells = [];
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const ds = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+        const count = ds === state.date ? Math.max(map[ds] || 0, state.logs.length) : (map[ds] || 0);
+        let bg = "bg-white/5 border-white/10 text-zinc-500";
+        if (count >= 5) bg = "bg-amber-400 border-amber-300 text-zinc-950 font-bold";
+        else if (count >= 3) bg = "bg-violet-500/75 border-violet-400 text-white font-semibold";
+        else if (count >= 1) bg = "bg-violet-500/30 border-violet-400/40 text-violet-200";
+        const selected = ds === state.date ? "ring-2 ring-white/90 scale-105" : "hover:scale-105";
+        cells.push(`<button type="button" onclick="loadDay('${ds}')" title="${ds}：${count} 筆完成" class="w-5 h-5 rounded-md border text-[10px] flex items-center justify-center transition ${bg} ${selected}">${d}</button>`);
+      }
+      grid.innerHTML = cells.join("");
+    }
+    window.loadDay = loadDay;
 
     function renderRules() {
       const list = document.getElementById("rulesList");
@@ -501,21 +630,27 @@
       const total = state.todos.length;
       const done = state.todos.filter((t) => t.status === "done").length;
       const pct = total ? Math.round((done / total) * 100) : 0;
-      document.getElementById("todoProgressText").textContent = `${done} / ${total} 已完成`;
+      document.getElementById("todoProgressText").textContent = `${done} / ${total} 已完成 · ★ 可置頂今日焦點`;
       document.getElementById("todoPctBadge").textContent = `${pct}%`;
 
       if (!total) {
         list.innerHTML = `<div class="text-xs text-zinc-500 py-8 text-center">今天沒有待辦，輕裝上陣或新增一項吧 ✨</div>`;
         return;
       }
-      const sorted = state.todos.slice().sort((a, b) => (a.status === b.status ? 0 : a.status === "pending" ? -1 : 1));
+      const sorted = state.todos.slice().sort((a, b) => {
+        if (a.status !== b.status) return a.status === "pending" ? -1 : 1;
+        if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+        return 0;
+      });
       list.innerHTML = sorted.map((t) => {
         const isDone = t.status === "done";
+        const isPinned = Boolean(t.pinned);
         const srcBadge = t.source === "monthly"
           ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/25 shrink-0">每月例行</span>`
           : `<span class="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/25 shrink-0">今日新增</span>`;
+        const rowBorder = isPinned && !isDone ? "border-amber-400/35 bg-amber-500/[0.04]" : "hover:border-white/15";
         return `
-          <div class="glass-soft rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 group transition hover:border-white/15">
+          <div class="glass-soft ${rowBorder} rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 group transition">
             <button onclick="toggleTodo('${t.id}')" class="flex items-center gap-2.5 min-w-0 flex-1 text-left">
               <span class="w-5 h-5 rounded-lg border flex items-center justify-center shrink-0 transition ${isDone ? "bg-violet-600 border-violet-500 text-white" : "border-zinc-600 hover:border-violet-400"}">
                 ${isDone ? "✓" : ""}
@@ -524,6 +659,8 @@
               ${srcBadge}
             </button>
             <div class="flex items-center gap-1 shrink-0">
+              ${!isDone ? `<button onclick="togglePin('${t.id}')" class="px-1.5 py-1 rounded-lg text-xs transition ${isPinned ? "text-amber-300" : "text-zinc-500 hover:text-amber-300"}" title="置頂焦點">${isPinned ? "★" : "☆"}</button>` : ""}
+              ${!isDone ? `<button onclick="editTodoTitle('${t.id}')" class="px-1.5 py-1 rounded-lg text-xs text-zinc-500 hover:text-violet-300 transition" title="編輯標題">✎</button>` : ""}
               ${!isDone ? `<button onclick="postponeTodo('${t.id}')" class="px-2 py-1 rounded-lg text-[11px] bg-white/5 hover:bg-amber-500/20 text-zinc-300 hover:text-amber-200 transition" title="順延到明天">順延</button>` : ""}
               <button onclick="removeTodo('${t.id}')" class="text-zinc-500 hover:text-red-400 text-sm px-1" title="刪除">×</button>
             </div>
@@ -534,12 +671,17 @@
 
     function renderTagChips() {
       const wrap = document.getElementById("tagChips");
-      wrap.innerHTML = PRESET_TAGS.map((tag) => {
+      const chips = state.tags.map((tag) => {
         const active = state.selectedTag === tag;
-        return `<button type="button" onclick="selectTag('${tag}')" class="px-2.5 py-1 rounded-full text-[11px] font-medium transition border ${
-          active ? "bg-emerald-500/25 border-emerald-400/50 text-emerald-200" : "bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10"
-        }">#${tag}</button>`;
-      }).join("");
+        return `<span class="inline-flex items-center rounded-full border transition ${
+          active ? "bg-emerald-500/25 border-emerald-400/50 text-emerald-200" : "bg-white/5 border-white/10 text-zinc-300"
+        }">
+          <button type="button" onclick="selectTag('${esc(tag)}')" class="pl-2.5 pr-1.5 py-1 text-[11px] font-medium hover:text-white">#${esc(tag)}</button>
+          <button type="button" onclick="deleteTag('${esc(tag)}')" class="pr-2 py-1 text-[10px] text-zinc-500 hover:text-red-400" title="移除標籤">×</button>
+        </span>`;
+      });
+      chips.push(`<button type="button" onclick="addCustomTag()" class="px-2.5 py-1 rounded-full text-[11px] font-medium border border-dashed border-white/20 text-zinc-400 hover:text-white hover:border-white/40 transition">+ 自訂</button>`);
+      wrap.innerHTML = chips.join("");
     }
 
     function renderLogs() {
@@ -573,6 +715,23 @@
       document.getElementById("logTitleInput").focus();
     };
 
+    window.addCustomTag = () => {
+      const raw = prompt("輸入新的快選標籤名稱（不需加 #）：");
+      if (!raw) return;
+      const clean = raw.trim().replace(/^#/, "");
+      if (!clean || state.tags.includes(clean)) return;
+      state.tags.push(clean);
+      saveTags();
+      renderTagChips();
+    };
+
+    window.deleteTag = (tag) => {
+      state.tags = state.tags.filter((t) => t !== tag);
+      if (state.selectedTag === tag) state.selectedTag = "";
+      saveTags();
+      renderTagChips();
+    };
+
     window.toggleTodo = async (id) => {
       const t = state.todos.find((x) => x.id === id);
       if (!t) return;
@@ -587,11 +746,42 @@
       }
       renderTodos();
       renderLogs();
+      renderStatsAndHeatmap();
 
       try {
         await apiCall("toggleTodo", { id });
       } catch (err) {
         showToast("更新失敗，正在還原：" + err.message, true);
+        await loadDay();
+      }
+    };
+
+    window.togglePin = async (id) => {
+      const t = state.todos.find((x) => x.id === id);
+      if (!t) return;
+      t.pinned = !Boolean(t.pinned);
+      renderTodos();
+      try {
+        await apiCall("updateTodo", { id, pinned: t.pinned });
+      } catch (err) {
+        showToast("置頂失敗：" + err.message, true);
+        await loadDay();
+      }
+    };
+
+    window.editTodoTitle = async (id) => {
+      const t = state.todos.find((x) => x.id === id);
+      if (!t) return;
+      const next = prompt("修改待辦內容：", t.title);
+      if (next === null) return;
+      const clean = next.trim();
+      if (!clean || clean === t.title) return;
+      t.title = clean;
+      renderTodos();
+      try {
+        await apiCall("updateTodo", { id, title: clean });
+      } catch (err) {
+        showToast("修改失敗：" + err.message, true);
         await loadDay();
       }
     };
@@ -623,6 +813,7 @@
     window.removeLog = async (id) => {
       state.logs = state.logs.filter((l) => l.id !== id);
       renderLogs();
+      renderStatsAndHeatmap();
       try {
         await apiCall("deleteLog", { id });
       } catch (err) {
@@ -662,7 +853,7 @@
       if (!title) return;
       input.value = "";
       const tempId = genId("tmp");
-      state.todos.push({ id: tempId, date: state.date, title, source: "manual", rule_id: "", status: "pending" });
+      state.todos.push({ id: tempId, date: state.date, title, source: "manual", rule_id: "", status: "pending", pinned: false });
       renderTodos();
       try {
         const res = await apiCall("addTodo", { title });
@@ -690,6 +881,7 @@
       const tempId = genId("tmp");
       state.logs.push({ id: tempId, date: state.date, title, source: "manual", todo_id: "", tag });
       renderLogs();
+      renderStatsAndHeatmap();
       try {
         const res = await apiCall("addLog", { title, tag });
         if (res.log) {

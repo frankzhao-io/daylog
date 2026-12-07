@@ -12,7 +12,7 @@
 
 const SHEET_SCHEMAS = {
   Monthly_Rules: ["id", "day_of_month", "title", "active", "created_at"],
-  Daily_Todos: ["id", "date", "title", "source", "rule_id", "status", "created_at", "done_at"],
+  Daily_Todos: ["id", "date", "title", "source", "rule_id", "status", "created_at", "done_at", "pinned"],
   Daily_Logs: ["id", "date", "title", "source", "todo_id", "tag", "created_at"],
 };
 
@@ -51,6 +51,8 @@ function doPost(e) {
         return jsonOut_(Object.assign({ ok: true }, getTodayData_(dateStr)));
       case "addTodo":
         return jsonOut_(Object.assign({ ok: true }, addTodo_(dateStr, body.title)));
+      case "updateTodo":
+        return jsonOut_(Object.assign({ ok: true }, updateTodo_(body.id, body.title, body.pinned)));
       case "toggleTodo":
         return jsonOut_(Object.assign({ ok: true }, toggleTodo_(body.id)));
       case "postponeTodo":
@@ -186,7 +188,7 @@ function getTodayData_(dateStr) {
   rules.forEach(function (rule) {
     if (rule.active && isRuleTriggeredOnDate_(rule.day_of_month, dateStr) && !existingMonthlyRuleIds[rule.id]) {
       const newId = genId_("td");
-      sheets.Daily_Todos.appendRow([newId, dateStr, rule.title, "monthly", rule.id, "pending", nowIso, ""]);
+      sheets.Daily_Todos.appendRow([newId, dateStr, rule.title, "monthly", rule.id, "pending", nowIso, "", false]);
       addedAny = true;
     }
   });
@@ -209,6 +211,7 @@ function getTodayData_(dateStr) {
       status: String(t.status || "pending"),
       created_at: String(t.created_at || ""),
       done_at: String(t.done_at || ""),
+      pinned: toBool_(t.pinned),
     };
     if (clean.date === dateStr && clean.status !== "archived") {
       todayTodos.push(clean);
@@ -217,19 +220,20 @@ function getTodayData_(dateStr) {
     }
   });
 
-  const logs = readRows_(sheets.Daily_Logs, SHEET_SCHEMAS.Daily_Logs)
-    .filter(function (l) { return String(l.date) === dateStr; })
-    .map(function (l) {
-      return {
-        id: String(l.id),
-        date: String(l.date),
-        title: String(l.title),
-        source: String(l.source || "manual"),
-        todo_id: String(l.todo_id || ""),
-        tag: String(l.tag || ""),
-        created_at: String(l.created_at || ""),
-      };
-    });
+  const allLogs = readRows_(sheets.Daily_Logs, SHEET_SCHEMAS.Daily_Logs).map(function (l) {
+    return {
+      id: String(l.id),
+      date: String(l.date),
+      title: String(l.title),
+      source: String(l.source || "manual"),
+      todo_id: String(l.todo_id || ""),
+      tag: String(l.tag || ""),
+      created_at: String(l.created_at || ""),
+    };
+  });
+
+  const logs = allLogs.filter(function (l) { return l.date === dateStr; });
+  const stats = computeStats_(allLogs, dateStr);
 
   rules.sort(function (a, b) { return a.day_of_month - b.day_of_month; });
 
@@ -239,6 +243,45 @@ function getTodayData_(dateStr) {
     carry_over_todos: carryOverTodos,
     logs: logs,
     monthly_rules: rules,
+    stats: stats,
+  };
+}
+
+function computeStats_(allLogs, viewDateStr) {
+  const countsByDate = {};
+  allLogs.forEach(function (l) {
+    if (l.date) countsByDate[l.date] = (countsByDate[l.date] || 0) + 1;
+  });
+
+  const todayStr = formatDate_(new Date());
+  let streak = 0;
+  let cursor = countsByDate[todayStr] > 0 ? todayStr : addDays_(todayStr, -1);
+  while (countsByDate[cursor] > 0) {
+    streak += 1;
+    cursor = addDays_(cursor, -1);
+  }
+
+  // Current 7-day rolling window ending today
+  const weekStart = addDays_(todayStr, -6);
+  let weekDone = 0;
+  let monthDone = 0;
+  const viewMonthPrefix = viewDateStr.slice(0, 7);
+  const monthHeatmap = {};
+
+  Object.keys(countsByDate).forEach(function (d) {
+    const c = countsByDate[d];
+    if (d >= weekStart && d <= todayStr) weekDone += c;
+    if (d.slice(0, 7) === viewMonthPrefix) {
+      monthDone += c;
+      monthHeatmap[d] = c;
+    }
+  });
+
+  return {
+    streak: streak,
+    week_done: weekDone,
+    month_done: monthDone,
+    month_heatmap: monthHeatmap,
   };
 }
 
@@ -248,7 +291,7 @@ function addTodo_(dateStr, title) {
   const sheets = ensureSheets_();
   const id = genId_("td");
   const nowIso = new Date().toISOString();
-  sheets.Daily_Todos.appendRow([id, dateStr, cleanTitle, "manual", "", "pending", nowIso, ""]);
+  sheets.Daily_Todos.appendRow([id, dateStr, cleanTitle, "manual", "", "pending", nowIso, "", false]);
   return {
     todo: {
       id: id,
@@ -259,8 +302,26 @@ function addTodo_(dateStr, title) {
       status: "pending",
       created_at: nowIso,
       done_at: "",
+      pinned: false,
     },
   };
+}
+
+function updateTodo_(todoId, title, pinned) {
+  const sheets = ensureSheets_();
+  const todos = readRows_(sheets.Daily_Todos, SHEET_SCHEMAS.Daily_Todos);
+  const target = todos.find(function (t) { return String(t.id) === String(todoId); });
+  if (!target) throw new Error("Todo not found: " + todoId);
+
+  if (title !== undefined) {
+    const cleanTitle = String(title).trim();
+    if (!cleanTitle) throw new Error("Todo title cannot be empty");
+    sheets.Daily_Todos.getRange(target._row, 3).setValue(cleanTitle);
+  }
+  if (pinned !== undefined) {
+    sheets.Daily_Todos.getRange(target._row, 9).setValue(toBool_(pinned));
+  }
+  return { id: String(target.id), updated: true };
 }
 
 function toggleTodo_(todoId) {
