@@ -79,6 +79,46 @@
     body.light ::-webkit-scrollbar-thumb { background: rgba(15, 23, 42, 0.18); }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 999px; }
+    .strike-wrap { position: relative; display: inline-block; max-width: 100%; }
+    .strike-wrap::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 52%;
+      width: 100%;
+      height: 2px;
+      background: currentColor;
+      border-radius: 2px;
+      transform: scaleX(0);
+      transform-origin: left center;
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }
+    .strike-wrap.is-done::after { transform: scaleX(1); }
+    @keyframes strikeSweep {
+      from { transform: scaleX(0); }
+      to { transform: scaleX(1); }
+    }
+    .strike-wrap.just-done::after { animation: strikeSweep 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    @keyframes checkPop {
+      0% { transform: scale(0.85); }
+      55% { transform: scale(1.22); }
+      100% { transform: scale(1); }
+    }
+    .check-pop { animation: checkPop 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+    @keyframes sparkleFly {
+      0% { opacity: 1; transform: translate(0, 0) scale(1); }
+      100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.2); }
+    }
+    .sparkle-dot {
+      position: fixed;
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      pointer-events: none;
+      z-index: 9999;
+      animation: sparkleFly 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
   </style>
 </head>
 <body class="antialiased selection:bg-violet-500/30">
@@ -355,7 +395,10 @@
             </h2>
             <p id="todoProgressText" class="text-[11px] text-zinc-400 mt-0.5">0 / 0 已完成 · ★ 可置頂今日焦點</p>
           </div>
-          <span id="todoPctBadge" class="text-xs font-mono px-2 py-0.5 rounded-lg bg-violet-500/15 text-violet-300 border border-violet-500/25">0%</span>
+          <span id="todoPctBadge" class="text-xs font-mono px-2 py-0.5 rounded-lg bg-violet-500/15 text-violet-300 border border-violet-500/25 transition-all duration-300">0%</span>
+        </div>
+        <div class="h-1.5 rounded-full bg-white/10 overflow-hidden mb-3">
+          <div id="todoProgressBar" class="h-full bg-gradient-to-r from-violet-500 to-emerald-400 transition-all duration-500" style="width:0%"></div>
         </div>
 
         <!-- Scope Tabs: Day / Week / Month / Project -->
@@ -553,6 +596,7 @@
       ruleType: "monthly",
       selectedWeekdays: new Set([1, 3, 5]),
       collapsedCats: new Set(),
+      justCompletedId: "",
       selectedTag: "",
       histTagFilter: "",
       activeTab: "todos",
@@ -1446,14 +1490,19 @@
         : (state.todoScope === "month" ? "本月彈性目標（月內完成即可）" : "★ 可置頂今日焦點");
       document.getElementById("todoProgressText").textContent = `${done} / ${total} 已完成 · ${scopeHint}`;
       document.getElementById("todoPctBadge").textContent = `${pct}%`;
+      const pbar = document.getElementById("todoProgressBar");
+      if (pbar) pbar.style.width = `${pct}%`;
 
       if (!sourceList.length) {
         list.innerHTML = `<div class="text-xs text-zinc-500 py-8 text-center">目前沒有待辦，在上方快速新增一項吧 ✨</div>`;
         return;
       }
-      const orderRank = (s) => (s === "pending" ? 0 : s === "done" ? 1 : 2);
+      const orderRank = (t) => {
+        if (t.id === state.justCompletedId) return 0;
+        return t.status === "pending" ? 0 : (t.status === "done" ? 1 : 2);
+      };
       const sortTodos = (arr) => arr.slice().sort((a, b) => {
-        if (orderRank(a.status) !== orderRank(b.status)) return orderRank(a.status) - orderRank(b.status);
+        if (orderRank(a) !== orderRank(b)) return orderRank(a) - orderRank(b);
         if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
         return 0;
       });
@@ -1461,6 +1510,7 @@
         const isDone = t.status === "done";
         const isSkipped = t.status === "skipped";
         const isPinned = Boolean(t.pinned);
+        const justDone = t.id === state.justCompletedId;
         const tCount = Math.max(1, Number(t.target_count || 1));
         const dCount = Number(t.done_count || (isDone ? tCount : 0));
         let srcBadge = t.source === "monthly"
@@ -1470,17 +1520,17 @@
         else if (state.todoScope === "month") srcBadge = `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/25 shrink-0">本月</span>`;
         const countControls = tCount > 1 && !isSkipped
           ? `<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 shrink-0">${dCount}/${tCount}</span>
-             <button onclick="incrementTodo('${t.id}', -1)" class="px-1.5 py-0.5 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] text-zinc-300">-1</button>
-             <button onclick="incrementTodo('${t.id}', 1)" class="px-1.5 py-0.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-[11px] text-emerald-200 font-bold">+1</button>`
+             <button onclick="incrementTodo('${t.id}', -1, this)" class="px-1.5 py-0.5 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] text-zinc-300">-1</button>
+             <button onclick="incrementTodo('${t.id}', 1, this)" class="px-1.5 py-0.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-[11px] text-emerald-200 font-bold">+1</button>`
           : "";
         const rowBorder = isPinned && !isDone && !isSkipped ? "border-amber-400/35 bg-amber-500/[0.04]" : (isSkipped ? "opacity-50" : "hover:border-white/15");
         return `
-          <div class="glass-soft ${rowBorder} rounded-xl px-3 py-2 flex items-center justify-between gap-2 group transition">
-            <button onclick="${isSkipped ? `skipTodo('${t.id}')` : (tCount > 1 ? `incrementTodo('${t.id}', 1)` : `toggleTodo('${t.id}')`)}" class="flex items-center gap-2.5 min-w-0 flex-1 text-left">
-              <span class="w-5 h-5 rounded-lg border flex items-center justify-center shrink-0 transition ${isDone ? "bg-violet-600 border-violet-500 text-white" : (isSkipped ? "border-zinc-700 text-zinc-500" : "border-zinc-600 hover:border-violet-400")}">
+          <div class="glass-soft ${rowBorder} rounded-xl px-3 py-2 flex items-center justify-between gap-2 group transition active:scale-[0.99]">
+            <button onclick="${isSkipped ? `skipTodo('${t.id}')` : (tCount > 1 ? `incrementTodo('${t.id}', 1, this)` : `toggleTodo('${t.id}', this)`)}" class="flex items-center gap-2.5 min-w-0 flex-1 text-left">
+              <span class="w-5 h-5 rounded-lg border flex items-center justify-center shrink-0 transition ${justDone ? "check-pop" : ""} ${isDone ? "bg-violet-600 border-violet-500 text-white" : (isSkipped ? "border-zinc-700 text-zinc-500" : "border-zinc-600 hover:border-violet-400")}">
                 ${isDone ? "✓" : (isSkipped ? "—" : "")}
               </span>
-              <span class="text-sm truncate ${isDone || isSkipped ? "line-through text-zinc-500" : "text-zinc-100"}">${esc(t.title)}</span>
+              <span class="strike-wrap text-sm truncate ${isDone || isSkipped ? "is-done text-zinc-500" : "text-zinc-100"} ${justDone ? "just-done" : ""}">${esc(t.title)}</span>
               ${isSkipped ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-zinc-700/60 text-zinc-300 shrink-0">已跳過</span>` : srcBadge}
             </button>
             <div class="flex items-center gap-1 shrink-0">
@@ -1622,7 +1672,28 @@
       return { todo: null, project: null };
     }
 
-    window.toggleTodo = async (id) => {
+    function spawnSparkles(anchorEl) {
+      if (!anchorEl || !anchorEl.getBoundingClientRect) return;
+      const rect = anchorEl.getBoundingClientRect();
+      const cx = rect.left + Math.min(20, rect.width / 2);
+      const cy = rect.top + rect.height / 2;
+      const colors = ["#8B5CF6", "#F59E0B", "#10B981", "#ec4899"];
+      for (let i = 0; i < 8; i++) {
+        const dot = document.createElement("span");
+        dot.className = "sparkle-dot";
+        const angle = (Math.PI * 2 * i) / 8 + (Math.random() * 0.3);
+        const dist = 18 + Math.random() * 20;
+        dot.style.left = `${cx}px`;
+        dot.style.top = `${cy}px`;
+        dot.style.background = colors[i % colors.length];
+        dot.style.setProperty("--dx", `${Math.cos(angle) * dist}px`);
+        dot.style.setProperty("--dy", `${Math.sin(angle) * dist}px`);
+        document.body.appendChild(dot);
+        setTimeout(() => dot.remove(), 500);
+      }
+    }
+
+    window.toggleTodo = async (id, el) => {
       const { todo: t, project: p } = findTodoAnywhere(id);
       if (!t) return;
       const prevStatus = t.status;
@@ -1631,6 +1702,8 @@
         p.done_count = (p.steps || []).filter((s) => s.status === "done").length;
       }
       if (t.status === "done") {
+        state.justCompletedId = id;
+        if (el) spawnSparkles(el);
         if (!state.logs.some((l) => l.todo_id === id)) {
           let tag = t.source === "monthly" ? "每月例行" : "待辦完成";
           if (t.scope === "week") tag = "本週目標";
@@ -1638,7 +1711,14 @@
           else if (t.scope === "project") tag = "計畫推進";
           state.logs.push({ id: "tmp_" + id, date: state.date, title: t.title, source: "todo", todo_id: id, tag });
         }
+        setTimeout(() => {
+          if (state.justCompletedId === id) {
+            state.justCompletedId = "";
+            renderTodos();
+          }
+        }, 420);
       } else {
+        state.justCompletedId = "";
         state.logs = state.logs.filter((l) => l.todo_id !== id);
       }
       renderTodos();
@@ -1749,7 +1829,7 @@
       }
     };
 
-    window.incrementTodo = async (id, delta = 1) => {
+    window.incrementTodo = async (id, delta = 1, el = null) => {
       const { todo: t, project: p } = findTodoAnywhere(id);
       if (!t) return;
       const tCount = Math.max(1, Number(t.target_count || 1));
@@ -1758,6 +1838,7 @@
       if (next === cur) return;
       t.done_count = next;
       t.status = next >= tCount ? "done" : "pending";
+      if (next > cur && el) spawnSparkles(el);
       if (p) {
         p.done_count = (p.steps || []).filter((s) => s.status === "done").length;
       }
