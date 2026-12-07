@@ -223,19 +223,24 @@ function getTodayData_(dateStr) {
   });
 
   // Materialize due recurring rules for dateStr if not yet generated
-  let addedAny = false;
   const nowIso = new Date().toISOString();
   rules.forEach(function (rule) {
     if (isRuleTriggeredOnDate_(rule, dateStr) && !existingMonthlyRuleIds[rule.id]) {
       const newId = genId_("td");
       sheets.Daily_Todos.appendRow([newId, dateStr, rule.title, "monthly", rule.id, "pending", nowIso, "", false]);
-      addedAny = true;
+      todos.push({
+        id: newId,
+        date: dateStr,
+        title: rule.title,
+        source: "monthly",
+        rule_id: rule.id,
+        status: "pending",
+        created_at: nowIso,
+        done_at: "",
+        pinned: false,
+      });
     }
   });
-
-  if (addedAny) {
-    todos = readRows_(sheets.Daily_Todos, SHEET_SCHEMAS.Daily_Todos);
-  }
 
   const minCarryDate = addDays_(dateStr, -7);
   const todayTodos = [];

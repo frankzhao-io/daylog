@@ -352,6 +352,8 @@
     const LS_DEMO_KEY = "daylog_demo_db_v1";
     const LS_TAGS_KEY = "daylog_tags_v1";
     const LS_SPECIAL_KEY = "daylog_special_dates_v1";
+    const LS_CACHE_KEY = "daylog_cache_v1";
+    let loadSeq = 0;
 
     const BUILTIN_HOLIDAYS = {
       "01-01": { icon: "🎆", name: "元旦", cell: "border-amber-400/50 bg-amber-500/[0.06]", badge: "bg-amber-500/20 text-amber-200 border-amber-400/35" },
@@ -740,22 +742,52 @@
       }
     }
 
+    function getCachedDay(dateStr) {
+      try {
+        const all = JSON.parse(localStorage.getItem(LS_CACHE_KEY) || "{}");
+        return all[dateStr] || null;
+      } catch { return null; }
+    }
+
+    function setCachedDay(dateStr, data) {
+      try {
+        const all = JSON.parse(localStorage.getItem(LS_CACHE_KEY) || "{}");
+        all[dateStr] = data;
+        const keys = Object.keys(all);
+        if (keys.length > 15) delete all[keys[0]];
+        localStorage.setItem(LS_CACHE_KEY, JSON.stringify(all));
+      } catch {}
+    }
+
+    function applyDayData(data) {
+      state.todos = data.todos || [];
+      state.carryOver = data.carry_over_todos || [];
+      state.logs = data.logs || [];
+      state.monthLogs = data.month_logs || [];
+      state.rules = data.monthly_rules || [];
+      state.calendarDays = data.calendar_days || [];
+      state.stats = data.stats || { streak: 0, week_done: 0, month_done: 0, month_heatmap: {} };
+      renderAll();
+    }
+
     async function loadDay(dateStr = state.date) {
+      const seq = ++loadSeq;
       state.date = dateStr;
       document.getElementById("datePicker").value = dateStr;
       updateModeBadge();
+
+      if (isRemoteMode()) {
+        const cached = getCachedDay(dateStr);
+        if (cached) applyDayData(cached);
+      }
+
       try {
         const data = await apiCall("getToday", { date: dateStr });
-        state.todos = data.todos || [];
-        state.carryOver = data.carry_over_todos || [];
-        state.logs = data.logs || [];
-        state.monthLogs = data.month_logs || [];
-        state.rules = data.monthly_rules || [];
-        state.calendarDays = data.calendar_days || [];
-        state.stats = data.stats || { streak: 0, week_done: 0, month_done: 0, month_heatmap: {} };
-        renderAll();
+        if (seq !== loadSeq) return;
+        applyDayData(data);
+        if (isRemoteMode()) setCachedDay(dateStr, data);
       } catch (err) {
-        showToast("同步失敗：" + err.message, true);
+        if (seq === loadSeq) showToast("同步失敗：" + err.message, true);
       }
     }
 
