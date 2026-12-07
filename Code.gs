@@ -243,6 +243,7 @@ function getTodayData_(dateStr) {
   });
 
   const minCarryDate = addDays_(dateStr, -7);
+  const realTodayStr = formatDate_(new Date());
   const todayTodos = [];
   const carryOverTodos = [];
 
@@ -260,7 +261,13 @@ function getTodayData_(dateStr) {
     };
     if (clean.date === dateStr && clean.status !== "archived") {
       todayTodos.push(clean);
-    } else if (clean.status === "pending" && clean.date < dateStr && clean.date >= minCarryDate) {
+    } else if (
+      dateStr <= realTodayStr &&
+      clean.source !== "monthly" &&
+      clean.status === "pending" &&
+      clean.date < dateStr &&
+      clean.date >= minCarryDate
+    ) {
       carryOverTodos.push(clean);
     }
   });

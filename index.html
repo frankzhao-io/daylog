@@ -579,6 +579,7 @@
         });
         saveDemoDb(db);
         const minCarry = shiftDate(dateStr, -7);
+        const realTodayStr = formatLocalDate(new Date());
         const monthPrefix = dateStr.slice(0, 7);
         const monthLogs = db.logs
           .filter((l) => String(l.date || "").slice(0, 7) === monthPrefix)
@@ -588,7 +589,9 @@
           ok: true,
           date: dateStr,
           todos: db.todos.filter((t) => t.date === dateStr && t.status !== "archived"),
-          carry_over_todos: db.todos.filter((t) => t.status === "pending" && t.date < dateStr && t.date >= minCarry),
+          carry_over_todos: dateStr <= realTodayStr
+            ? db.todos.filter((t) => t.source !== "monthly" && t.status === "pending" && t.date < dateStr && t.date >= minCarry)
+            : [],
           logs: db.logs.filter((l) => l.date === dateStr),
           month_logs: monthLogs,
           monthly_rules: db.rules.slice(),
