@@ -242,25 +242,32 @@
     <!-- Main 3-Column Grid -->
     <main id="dailyWorkspace" class="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
 
-      <!-- Column 1: Recurring Rules (Monthly / Weekly / Interval / Range) -->
+      <!-- Column 1: Unified Add & Recurring Rules -->
       <section id="col-monthly" class="hidden lg:block glass rounded-2xl p-4 sm:p-5">
         <div class="flex items-center justify-between mb-3">
           <div>
             <h2 class="text-sm font-bold text-white flex items-center gap-2">
               <span class="w-2 h-2 rounded-full bg-amber-400"></span>
-              固定／週期規則
+              新增規劃與週期規則
             </h2>
-            <p class="text-[11px] text-zinc-400 mt-0.5">支援每月、每週、每 N 天、指定區間每日</p>
+            <p class="text-[11px] text-zinc-400 mt-0.5">統一從這裡新增週期規則、週／月目標與計畫</p>
           </div>
           <span id="rulesCount" class="text-xs font-mono text-zinc-400">0</span>
         </div>
 
-        <!-- Rule Type Tabs -->
-        <div class="grid grid-cols-4 gap-1 bg-black/30 border border-white/10 rounded-xl p-1 mb-3 text-[11px] font-semibold">
-          <button type="button" data-rtype="monthly" class="rtype-btn py-1.5 rounded-lg bg-amber-500/25 text-amber-200">每月</button>
-          <button type="button" data-rtype="weekly" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">每週</button>
-          <button type="button" data-rtype="interval" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">每N天</button>
-          <button type="button" data-rtype="range" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">區間每日</button>
+        <!-- Unified Creator Tabs (4 Recurring + 3 Goals/Projects) -->
+        <div class="space-y-1.5 mb-3">
+          <div class="grid grid-cols-4 gap-1 bg-black/30 border border-white/10 rounded-xl p-1 text-[11px] font-semibold">
+            <button type="button" data-rtype="monthly" class="rtype-btn py-1.5 rounded-lg bg-amber-500/25 text-amber-200">每月</button>
+            <button type="button" data-rtype="weekly" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">每週</button>
+            <button type="button" data-rtype="interval" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">每N天</button>
+            <button type="button" data-rtype="range" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">區間每日</button>
+          </div>
+          <div class="grid grid-cols-3 gap-1 bg-black/30 border border-white/10 rounded-xl p-1 text-[11px] font-semibold">
+            <button type="button" data-rtype="week" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">⚡ 本週目標</button>
+            <button type="button" data-rtype="month" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">🌙 本月目標</button>
+            <button type="button" data-rtype="project" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">🚀 新建計畫</button>
+          </div>
         </div>
 
         <form id="addRuleForm" class="space-y-2.5 mb-4">
@@ -305,10 +312,24 @@
             <input id="ruleRangeEnd" type="date" class="flex-1 min-w-[120px] rounded-xl bg-black/30 border border-white/10 px-2 py-1.5 text-xs text-white [color-scheme:dark]" />
           </div>
 
+          <div id="ruleOptCount" class="hidden flex items-center gap-2 text-xs text-zinc-300">
+            <span>目標次數</span>
+            <input id="ruleTargetInput" type="number" min="1" max="99" value="1"
+              class="w-16 rounded-xl bg-black/30 border border-white/10 px-2 py-1 text-sm text-center text-violet-300 font-semibold focus:outline-none" />
+            <span>次（週／月內累積完成即可）</span>
+          </div>
+
+          <div id="ruleOptProject" class="hidden flex flex-wrap items-center gap-1.5 text-xs text-zinc-300">
+            <span>起</span>
+            <input id="projStartInput" type="date" class="flex-1 min-w-[115px] rounded-xl bg-black/30 border border-white/10 px-2 py-1.5 text-xs text-white [color-scheme:dark]" />
+            <span>迄</span>
+            <input id="projEndInput" type="date" class="flex-1 min-w-[115px] rounded-xl bg-black/30 border border-white/10 px-2 py-1.5 text-xs text-white [color-scheme:dark]" />
+          </div>
+
           <div class="flex gap-2">
             <input id="ruleTitleInput" type="text" placeholder="固定事項標題..."
               class="flex-1 min-w-0 rounded-xl bg-black/30 border border-white/10 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-violet-400" />
-            <button type="submit" class="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-300 text-xs font-semibold transition shrink-0">新增</button>
+            <button id="ruleSubmitBtn" type="submit" class="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-300 text-xs font-semibold transition shrink-0">新增</button>
           </div>
         </form>
 
@@ -348,32 +369,7 @@
           <ul id="carryOverPreview" class="space-y-1 text-xs text-zinc-300 max-h-24 overflow-y-auto"></ul>
         </div>
 
-        <form id="addTodoForm" class="flex gap-2 mb-4">
-          <input id="todoTitleInput" type="text" placeholder="新增今日待辦，按 Enter 送出..."
-            class="flex-1 min-w-0 rounded-xl bg-black/30 border border-white/10 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-violet-400" />
-          <div id="todoTargetWrap" class="hidden items-center gap-1 bg-black/30 border border-white/10 rounded-xl px-2 text-xs text-zinc-300 shrink-0">
-            <input id="todoTargetInput" type="number" min="1" max="99" value="1" title="目標次數" class="w-10 bg-transparent text-center font-bold text-amber-300 focus:outline-none" />
-            <span>次</span>
-          </div>
-          <button type="submit" class="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold transition shrink-0">加入</button>
-        </form>
-
-        <!-- New Project Form (Shown only in Project scope) -->
-        <form id="addProjectForm" class="hidden space-y-2 mb-4 glass-soft rounded-xl p-3">
-          <div class="flex gap-2">
-            <input id="projTitleInput" type="text" placeholder="新計畫／專案名稱（如：考取駕照）..."
-              class="flex-1 min-w-0 rounded-xl bg-black/30 border border-white/10 px-3 py-1.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-400" />
-            <button type="submit" class="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-emerald-200 text-xs font-semibold shrink-0">建立計畫</button>
-          </div>
-          <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
-            <span>起</span>
-            <input id="projStartInput" type="date" class="rounded-lg bg-black/30 border border-white/10 px-2 py-1 text-xs text-white [color-scheme:dark]" />
-            <span>迄</span>
-            <input id="projEndInput" type="date" class="rounded-lg bg-black/30 border border-white/10 px-2 py-1 text-xs text-white [color-scheme:dark]" />
-          </div>
-        </form>
-
-        <div id="todosList" class="space-y-2 max-h-[50vh] overflow-y-auto pr-1"></div>
+        <div id="todosList" class="space-y-2 max-h-[58vh] overflow-y-auto pr-1"></div>
       </section>
 
       <!-- Column 3: Daily Done Logs -->
@@ -1356,21 +1352,7 @@
           ? "scope-btn py-1.5 rounded-lg bg-violet-600/30 text-violet-200"
           : "scope-btn py-1.5 rounded-lg text-zinc-400 hover:text-white";
       });
-      const isProj = state.todoScope === "project";
-      const showTodoInput = state.todoScope === "week" || state.todoScope === "month";
-      document.getElementById("addTodoForm").classList.toggle("hidden", !showTodoInput);
-      document.getElementById("addProjectForm").classList.toggle("hidden", !isProj);
-      const targetWrap = document.getElementById("todoTargetWrap");
-      if (showTodoInput) {
-        targetWrap.classList.remove("hidden");
-        targetWrap.classList.add("flex");
-      } else {
-        targetWrap.classList.add("hidden");
-        targetWrap.classList.remove("flex");
-      }
       document.getElementById("carryOverBox").classList.toggle("hidden", state.todoScope !== "day" || !state.carryOver.length);
-      const phMap = { day: "新增今日待辦，按 Enter 送出...", week: "新增本週彈性待辦（本週內完成即可）...", month: "新增本月彈性待辦（本月內完成即可）..." };
-      document.getElementById("todoTitleInput").placeholder = phMap[state.todoScope] || phMap.day;
     }
 
     function renderTodos() {
@@ -1843,8 +1825,10 @@
     window.openProjectTab = () => {
       setViewMode("daily");
       state.todoScope = "project";
+      state.ruleType = "project";
+      syncRuleTypeUI();
       renderTodos();
-      const inp = document.getElementById("projTitleInput");
+      const inp = document.getElementById("ruleTitleInput");
       if (inp) inp.focus();
     };
 
@@ -1855,51 +1839,6 @@
 
     document.getElementById("projStartInput").value = state.date;
     document.getElementById("projEndInput").value = shiftDate(state.date, 14);
-
-    document.getElementById("addProjectForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const titleEl = document.getElementById("projTitleInput");
-      const title = titleEl.value.trim();
-      if (!title) return;
-      const start_date = document.getElementById("projStartInput").value || "";
-      const end_date = document.getElementById("projEndInput").value || "";
-      titleEl.value = "";
-      try {
-        await apiCall("saveProject", { title, start_date, end_date });
-        await loadDay();
-      } catch (err) {
-        showToast("建立計畫失敗：" + err.message, true);
-      }
-    });
-
-    document.getElementById("addTodoForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const input = document.getElementById("todoTitleInput");
-      const cntEl = document.getElementById("todoTargetInput");
-      const title = input.value.trim();
-      if (!title) return;
-      const scope = state.todoScope || "day";
-      const target_count = (scope === "week" || scope === "month") ? Math.min(99, Math.max(1, parseInt(cntEl.value || "1", 10) || 1)) : 1;
-      input.value = "";
-      cntEl.value = "1";
-      const tempId = genId("tmp");
-      const targetArr = scope === "week" ? state.weekTodos : (scope === "month" ? state.monthTodos : state.todos);
-      targetArr.push({ id: tempId, date: state.date, title, source: "manual", rule_id: "", status: "pending", pinned: false, scope, project_id: "", target_count, done_count: 0, parent_id: "" });
-      renderTodos();
-      renderCalendar();
-      try {
-        const res = await apiCall("addTodo", { title, scope, target_count });
-        if (res.todo) {
-          const idx = targetArr.findIndex((t) => t.id === tempId);
-          if (idx >= 0) targetArr[idx] = res.todo;
-          renderTodos();
-          renderCalendar();
-        }
-      } catch (err) {
-        showToast("新增待辦失敗：" + err.message, true);
-        await loadDay();
-      }
-    });
 
     document.getElementById("addLogForm").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1940,6 +1879,19 @@
       document.getElementById("ruleOptWeekly").classList.toggle("hidden", state.ruleType !== "weekly");
       document.getElementById("ruleOptInterval").classList.toggle("hidden", state.ruleType !== "interval");
       document.getElementById("ruleOptRange").classList.toggle("hidden", state.ruleType !== "range");
+      document.getElementById("ruleOptCount").classList.toggle("hidden", state.ruleType !== "week" && state.ruleType !== "month");
+      document.getElementById("ruleOptProject").classList.toggle("hidden", state.ruleType !== "project");
+      const phMap = {
+        monthly: "每月固定事項標題...",
+        weekly: "每週固定事項標題...",
+        interval: "每 N 天重複事項標題...",
+        range: "區間每日事項標題...",
+        week: "本週彈性目標（如：練習畫畫）...",
+        month: "本月彈性目標（如：閱讀書單）...",
+        project: "新計畫／專案名稱（如：考取駕照）...",
+      };
+      document.getElementById("ruleTitleInput").placeholder = phMap[state.ruleType] || "標題...";
+      document.getElementById("ruleSubmitBtn").textContent = state.ruleType === "project" ? "建立計畫" : "新增";
     }
 
     function syncWeekdayChips() {
@@ -1974,6 +1926,47 @@
       const titleEl = document.getElementById("ruleTitleInput");
       const title = titleEl.value.trim();
       if (!title) return;
+
+      if (state.ruleType === "week" || state.ruleType === "month") {
+        const scope = state.ruleType;
+        const cntEl = document.getElementById("ruleTargetInput");
+        const target_count = Math.min(99, Math.max(1, parseInt(cntEl.value || "1", 10) || 1));
+        titleEl.value = "";
+        cntEl.value = "1";
+        state.todoScope = scope;
+        const tempId = genId("tmp");
+        const targetArr = scope === "week" ? state.weekTodos : state.monthTodos;
+        targetArr.push({ id: tempId, date: state.date, title, source: "manual", rule_id: "", status: "pending", pinned: false, scope, project_id: "", target_count, done_count: 0, parent_id: "" });
+        renderTodos();
+        renderCalendar();
+        try {
+          const res = await apiCall("addTodo", { title, scope, target_count });
+          if (res.todo) {
+            const idx = targetArr.findIndex((t) => t.id === tempId);
+            if (idx >= 0) targetArr[idx] = res.todo;
+            renderTodos();
+            renderCalendar();
+          }
+        } catch (err) {
+          showToast("新增目標失敗：" + err.message, true);
+          await loadDay();
+        }
+        return;
+      }
+
+      if (state.ruleType === "project") {
+        const start_date = document.getElementById("projStartInput").value || "";
+        const end_date = document.getElementById("projEndInput").value || "";
+        titleEl.value = "";
+        state.todoScope = "project";
+        try {
+          await apiCall("saveProject", { title, start_date, end_date });
+          await loadDay();
+        } catch (err) {
+          showToast("建立計畫失敗：" + err.message, true);
+        }
+        return;
+      }
 
       const payload = { title, active: true, rule_type: state.ruleType };
       if (state.ruleType === "monthly") {
