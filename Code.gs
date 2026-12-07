@@ -55,6 +55,8 @@ function doPost(e) {
         return jsonOut_(Object.assign({ ok: true }, updateTodo_(body.id, body.title, body.pinned)));
       case "toggleTodo":
         return jsonOut_(Object.assign({ ok: true }, toggleTodo_(body.id)));
+      case "skipTodo":
+        return jsonOut_(Object.assign({ ok: true }, skipTodo_(body.id)));
       case "postponeTodo":
         return jsonOut_(Object.assign({ ok: true }, postponeTodo_(body.id, body.target_date)));
       case "carryOverTodos":
@@ -271,6 +273,13 @@ function getTodayData_(dateStr) {
   });
 
   const logs = allLogs.filter(function (l) { return l.date === dateStr; });
+  const monthPrefix = dateStr.slice(0, 7);
+  const monthLogs = allLogs
+    .filter(function (l) { return l.date.slice(0, 7) === monthPrefix; })
+    .sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+      return String(a.created_at) < String(b.created_at) ? 1 : -1;
+    });
   const stats = computeStats_(allLogs, dateStr);
   const calendarDays = buildCalendarMonth_(dateStr, rules, todos, allLogs);
 
@@ -284,6 +293,7 @@ function getTodayData_(dateStr) {
     todos: todayTodos,
     carry_over_todos: carryOverTodos,
     logs: logs,
+    month_logs: monthLogs,
     monthly_rules: rules,
     stats: stats,
     calendar_days: calendarDays,
@@ -300,10 +310,11 @@ function buildCalendarMonth_(viewDateStr, rules, allTodos, allLogs) {
   const todoMap = {};
   allTodos.forEach(function (t) {
     const d = String(t.date || "");
-    if (d.slice(0, 7) === monthPrefix && String(t.status) !== "archived") {
+    const st = String(t.status || "");
+    if (d.slice(0, 7) === monthPrefix && st !== "archived" && st !== "skipped") {
       if (!todoMap[d]) todoMap[d] = { total: 0, done: 0 };
       todoMap[d].total += 1;
-      if (String(t.status) === "done") todoMap[d].done += 1;
+      if (st === "done") todoMap[d].done += 1;
     }
   });
 
@@ -444,6 +455,27 @@ function toggleTodo_(todoId) {
   }
 
   return { id: String(target.id), status: nextStatus, done_at: nextDoneAt };
+}
+
+function skipTodo_(todoId) {
+  const sheets = ensureSheets_();
+  const todos = readRows_(sheets.Daily_Todos, SHEET_SCHEMAS.Daily_Todos);
+  const target = todos.find(function (t) { return String(t.id) === String(todoId); });
+  if (!target) throw new Error("Todo not found: " + todoId);
+
+  const nextStatus = String(target.status) === "skipped" ? "pending" : "skipped";
+  sheets.Daily_Todos.getRange(target._row, 6).setValue(nextStatus);
+  sheets.Daily_Todos.getRange(target._row, 8).setValue("");
+
+  if (nextStatus === "skipped") {
+    const logs = readRows_(sheets.Daily_Logs, SHEET_SCHEMAS.Daily_Logs);
+    for (let i = logs.length - 1; i >= 0; i--) {
+      if (String(logs[i].todo_id) === String(target.id)) {
+        sheets.Daily_Logs.deleteRow(logs[i]._row);
+      }
+    }
+  }
+  return { id: String(target.id), status: nextStatus };
 }
 
 function postponeTodo_(todoId, targetDate) {

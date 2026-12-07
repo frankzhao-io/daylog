@@ -6,7 +6,7 @@ Personal low-friction **Monthly / Daily To-Do & Done Log** built for GitHub Page
 
 - **Zero-Maintenance Architecture**: Static single-file frontend ([index.html](./index.html)) + Google Apps Script backend ([Code.gs](./Code.gs)) bound to Google Sheets (`Monthly_Rules`, `Daily_Todos`, `Daily_Logs`).
 - **Flexible Recurring Rules**: Supports **Monthly** (with end-of-month clamping for days 29–31), **Weekly** (select weekdays), **Every N Days** (`interval`), and **Date Range Daily** (`start_date` ~ `end_date`).
-- **Monthly Calendar View**: Full 7-column calendar grid displaying scheduled recurring rules, todo completion counts, and daily logs; click any day to jump directly to it.
+- **Monthly Calendar & Done Timeline**: Full 7-column calendar grid plus a **`📜 紀錄總覽`** monthly timeline grouped by date with tag filtering, and 1-click **`跳過` (`skipTodo`)** for off-days on recurring tasks.
 - **Anti-Guilt Carry-Over Banner**: Surfaces pending tasks from the past 7 days with 1-click **Bring all to today** or **Archive**.
 - **Low-Friction Done List & Custom Tags**: Checking off a todo automatically logs it (and unchecking removes the duplicate auto-log); manual quick-logs support customizable 1-click preset tags (`#刷題`, `#練車`, `#寫程式`, `#運動`, `#帳務`, `#閱讀`, `#雜事`, plus `+ 自訂`).
 - **Streak, Stats & Monthly Heatmap**: Displays consecutive active days (`streak`), 7-day / monthly completion totals, and an interactive clickable monthly activity heatmap.

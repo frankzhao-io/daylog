@@ -77,6 +77,7 @@
       <!-- Actions -->
       <div class="flex items-center gap-2">
         <button id="calendarViewBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-200 transition">📅 行事曆</button>
+        <button id="historyViewBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-emerald-200 transition">📜 紀錄總覽</button>
         <button id="refreshBtn" class="px-3 py-1.5 rounded-xl text-xs font-medium glass-soft hover:bg-white/10 text-zinc-200 transition">↻ 重新整理</button>
         <button id="exportBtn" class="px-3 py-1.5 rounded-xl text-xs font-medium glass-soft hover:bg-white/10 text-zinc-200 transition">↓ 匯出 JSON</button>
         <button id="settingsBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white shadow-lg shadow-violet-600/25 transition">⚙ 設定連線</button>
@@ -142,6 +143,23 @@
         <div class="text-amber-300/80">日</div><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div class="text-amber-300/80">六</div>
       </div>
       <div id="calendarGrid" class="grid grid-cols-7 gap-1.5"></div>
+    </section>
+
+    <!-- History Timeline View (Toggleable) -->
+    <section id="historyWorkspace" class="hidden glass rounded-2xl p-4 sm:p-5 mb-5">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div>
+          <h2 id="histMonthTitle" class="text-base font-bold text-white">2026 年 12 月 完成紀錄總覽</h2>
+          <p class="text-[11px] text-zinc-400">依日期分組查看哪天做了什麼，可點選標籤快速篩選（如 #練車）</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="histPrevMonthBtn" class="px-3 py-1.5 rounded-xl text-xs font-medium glass-soft hover:bg-white/10 text-zinc-200">◀ 上個月</button>
+          <button id="histNextMonthBtn" class="px-3 py-1.5 rounded-xl text-xs font-medium glass-soft hover:bg-white/10 text-zinc-200">下個月 ▶</button>
+          <button id="histBackDailyBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white">回到三欄檢視</button>
+        </div>
+      </div>
+      <div id="histTagFilters" class="flex flex-wrap gap-1.5 mb-4"></div>
+      <div id="histTimeline" class="space-y-3 max-h-[62vh] overflow-y-auto pr-1"></div>
     </section>
 
     <!-- Mobile Tab Switcher -->
@@ -332,11 +350,13 @@
       ruleType: "monthly",
       selectedWeekdays: new Set([1, 3, 5]),
       selectedTag: "",
+      histTagFilter: "",
       activeTab: "todos",
       tags: loadTags(),
       todos: [],
       carryOver: [],
       logs: [],
+      monthLogs: [],
       rules: [],
       calendarDays: [],
       stats: { streak: 0, week_done: 0, month_done: 0, month_heatmap: {} },
@@ -514,12 +534,18 @@
         });
         saveDemoDb(db);
         const minCarry = shiftDate(dateStr, -7);
+        const monthPrefix = dateStr.slice(0, 7);
+        const monthLogs = db.logs
+          .filter((l) => String(l.date || "").slice(0, 7) === monthPrefix)
+          .slice()
+          .sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : 0));
         return {
           ok: true,
           date: dateStr,
           todos: db.todos.filter((t) => t.date === dateStr && t.status !== "archived"),
           carry_over_todos: db.todos.filter((t) => t.status === "pending" && t.date < dateStr && t.date >= minCarry),
           logs: db.logs.filter((l) => l.date === dateStr),
+          month_logs: monthLogs,
           monthly_rules: db.rules.slice(),
           stats: computeDemoStats(db.logs, dateStr),
           calendar_days: buildDemoCalendarMonth(dateStr, db.rules, db.todos, db.logs),
@@ -550,6 +576,18 @@
               db.logs.push({ id: genId("lg"), date: t.date, title: t.title, source: "todo", todo_id: t.id, tag: t.source === "monthly" ? "每月例行" : "待辦完成", created_at: nowIso });
             }
           } else {
+            db.logs = db.logs.filter((l) => l.todo_id !== t.id);
+          }
+          saveDemoDb(db);
+        }
+        return { ok: true };
+      }
+      if (action === "skipTodo") {
+        const t = db.todos.find((x) => x.id === payload.id);
+        if (t) {
+          t.status = t.status === "skipped" ? "pending" : "skipped";
+          t.done_at = "";
+          if (t.status === "skipped") {
             db.logs = db.logs.filter((l) => l.todo_id !== t.id);
           }
           saveDemoDb(db);
@@ -668,6 +706,7 @@
         state.todos = data.todos || [];
         state.carryOver = data.carry_over_todos || [];
         state.logs = data.logs || [];
+        state.monthLogs = data.month_logs || [];
         state.rules = data.monthly_rules || [];
         state.calendarDays = data.calendar_days || [];
         state.stats = data.stats || { streak: 0, week_done: 0, month_done: 0, month_heatmap: {} };
@@ -695,6 +734,7 @@
     function renderAll() {
       renderStatsAndHeatmap();
       renderCalendar();
+      renderHistory();
       renderRules();
       renderCarryOver();
       renderTodos();
@@ -745,11 +785,67 @@
     function setViewMode(mode) {
       state.view = mode;
       const isCal = mode === "calendar";
+      const isHist = mode === "history";
       document.getElementById("calendarWorkspace").classList.toggle("hidden", !isCal);
-      document.getElementById("dailyWorkspace").classList.toggle("hidden", isCal);
-      document.getElementById("mobileTabBar").classList.toggle("hidden", isCal);
+      document.getElementById("historyWorkspace").classList.toggle("hidden", !isHist);
+      document.getElementById("dailyWorkspace").classList.toggle("hidden", isCal || isHist);
+      document.getElementById("mobileTabBar").classList.toggle("hidden", isCal || isHist);
       document.getElementById("calendarViewBtn").textContent = isCal ? "📋 回到三欄" : "📅 行事曆";
+      document.getElementById("historyViewBtn").textContent = isHist ? "📋 回到三欄" : "📜 紀錄總覽";
     }
+
+    function renderHistory() {
+      const [y, m] = state.date.split("-").map(Number);
+      document.getElementById("histMonthTitle").textContent = `${y} 年 ${m} 月 完成紀錄總覽`;
+      const all = state.monthLogs || [];
+      const tagSet = new Set();
+      all.forEach((l) => { if (l.tag) tagSet.add(l.tag); });
+
+      const filtersWrap = document.getElementById("histTagFilters");
+      const filterBtns = [`<button type="button" onclick="setHistTag('')" class="px-2.5 py-1 rounded-full text-[11px] font-medium border transition ${state.histTagFilter === "" ? "bg-emerald-500/25 border-emerald-400/50 text-emerald-200" : "bg-white/5 border-white/10 text-zinc-300"}">全部 (${all.length})</button>`];
+      Array.from(tagSet).forEach((tag) => {
+        const cnt = all.filter((l) => l.tag === tag).length;
+        const active = state.histTagFilter === tag;
+        filterBtns.push(`<button type="button" onclick="setHistTag('${esc(tag)}')" class="px-2.5 py-1 rounded-full text-[11px] font-medium border transition ${active ? "bg-emerald-500/25 border-emerald-400/50 text-emerald-200" : "bg-white/5 border-white/10 text-zinc-300"}">#${esc(tag)} (${cnt})</button>`);
+      });
+      filtersWrap.innerHTML = filterBtns.join("");
+
+      const filtered = state.histTagFilter ? all.filter((l) => l.tag === state.histTagFilter) : all;
+      const timeline = document.getElementById("histTimeline");
+      if (!filtered.length) {
+        timeline.innerHTML = `<div class="text-xs text-zinc-500 py-8 text-center">這個月目前沒有符合條件的完成紀錄</div>`;
+        return;
+      }
+
+      const byDate = {};
+      filtered.forEach((l) => {
+        if (!byDate[l.date]) byDate[l.date] = [];
+        byDate[l.date].push(l);
+      });
+      const wdNames = ["日", "一", "二", "三", "四", "五", "六"];
+      const dates = Object.keys(byDate).sort((a, b) => (a < b ? 1 : -1));
+      timeline.innerHTML = dates.map((d) => {
+        const [yy, mm, dd] = d.split("-").map(Number);
+        const wd = wdNames[new Date(yy, mm - 1, dd).getDay()];
+        const itemsHtml = byDate[d].map((l) => `
+          <div class="flex items-center gap-2 text-sm text-zinc-200">
+            <span class="text-emerald-400 text-xs">●</span>
+            <span>${esc(l.title)}</span>
+            ${l.tag ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">#${esc(l.tag)}</span>` : ""}
+          </div>
+        `).join("");
+        return `
+          <div class="glass-soft rounded-xl p-3">
+            <div class="flex items-center justify-between mb-2">
+              <button type="button" onclick="openCalendarDay('${d}')" class="text-xs font-bold text-violet-300 hover:text-violet-200">${d}（週${wd}）</button>
+              <span class="text-[11px] font-mono text-zinc-400">${byDate[d].length} 筆</span>
+            </div>
+            <div class="space-y-1.5 pl-1">${itemsHtml}</div>
+          </div>
+        `;
+      }).join("");
+    }
+    window.setHistTag = (tag) => { state.histTagFilter = tag; renderHistory(); };
 
     window.openCalendarDay = async (ds) => {
       setViewMode("daily");
@@ -841,41 +937,46 @@
 
     function renderTodos() {
       const list = document.getElementById("todosList");
-      const total = state.todos.length;
-      const done = state.todos.filter((t) => t.status === "done").length;
+      const activeTodos = state.todos.filter((t) => t.status !== "skipped");
+      const total = activeTodos.length;
+      const done = activeTodos.filter((t) => t.status === "done").length;
       const pct = total ? Math.round((done / total) * 100) : 0;
       document.getElementById("todoProgressText").textContent = `${done} / ${total} 已完成 · ★ 可置頂今日焦點`;
       document.getElementById("todoPctBadge").textContent = `${pct}%`;
 
-      if (!total) {
+      if (!state.todos.length) {
         list.innerHTML = `<div class="text-xs text-zinc-500 py-8 text-center">今天沒有待辦，輕裝上陣或新增一項吧 ✨</div>`;
         return;
       }
+      const orderRank = (s) => (s === "pending" ? 0 : s === "done" ? 1 : 2);
       const sorted = state.todos.slice().sort((a, b) => {
-        if (a.status !== b.status) return a.status === "pending" ? -1 : 1;
+        if (orderRank(a.status) !== orderRank(b.status)) return orderRank(a.status) - orderRank(b.status);
         if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
         return 0;
       });
       list.innerHTML = sorted.map((t) => {
         const isDone = t.status === "done";
+        const isSkipped = t.status === "skipped";
         const isPinned = Boolean(t.pinned);
         const srcBadge = t.source === "monthly"
-          ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/25 shrink-0">每月例行</span>`
-          : `<span class="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/25 shrink-0">今日新增</span>`;
-        const rowBorder = isPinned && !isDone ? "border-amber-400/35 bg-amber-500/[0.04]" : "hover:border-white/15";
+          ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/25 shrink-0">例行</span>`
+          : `<span class="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/25 shrink-0">新增</span>`;
+        const rowBorder = isPinned && !isDone && !isSkipped ? "border-amber-400/35 bg-amber-500/[0.04]" : (isSkipped ? "opacity-50" : "hover:border-white/15");
         return `
           <div class="glass-soft ${rowBorder} rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 group transition">
-            <button onclick="toggleTodo('${t.id}')" class="flex items-center gap-2.5 min-w-0 flex-1 text-left">
-              <span class="w-5 h-5 rounded-lg border flex items-center justify-center shrink-0 transition ${isDone ? "bg-violet-600 border-violet-500 text-white" : "border-zinc-600 hover:border-violet-400"}">
-                ${isDone ? "✓" : ""}
+            <button onclick="${isSkipped ? `skipTodo('${t.id}')` : `toggleTodo('${t.id}')`}" class="flex items-center gap-2.5 min-w-0 flex-1 text-left">
+              <span class="w-5 h-5 rounded-lg border flex items-center justify-center shrink-0 transition ${isDone ? "bg-violet-600 border-violet-500 text-white" : (isSkipped ? "border-zinc-700 text-zinc-500" : "border-zinc-600 hover:border-violet-400")}">
+                ${isDone ? "✓" : (isSkipped ? "—" : "")}
               </span>
-              <span class="text-sm truncate ${isDone ? "line-through text-zinc-500" : "text-zinc-100"}">${esc(t.title)}</span>
-              ${srcBadge}
+              <span class="text-sm truncate ${isDone || isSkipped ? "line-through text-zinc-500" : "text-zinc-100"}">${esc(t.title)}</span>
+              ${isSkipped ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-zinc-700/60 text-zinc-300 shrink-0">已跳過</span>` : srcBadge}
             </button>
             <div class="flex items-center gap-1 shrink-0">
-              ${!isDone ? `<button onclick="togglePin('${t.id}')" class="px-1.5 py-1 rounded-lg text-xs transition ${isPinned ? "text-amber-300" : "text-zinc-500 hover:text-amber-300"}" title="置頂焦點">${isPinned ? "★" : "☆"}</button>` : ""}
-              ${!isDone ? `<button onclick="editTodoTitle('${t.id}')" class="px-1.5 py-1 rounded-lg text-xs text-zinc-500 hover:text-violet-300 transition" title="編輯標題">✎</button>` : ""}
-              ${!isDone ? `<button onclick="postponeTodo('${t.id}')" class="px-2 py-1 rounded-lg text-[11px] bg-white/5 hover:bg-amber-500/20 text-zinc-300 hover:text-amber-200 transition" title="順延到明天">順延</button>` : ""}
+              ${!isDone && !isSkipped ? `<button onclick="togglePin('${t.id}')" class="px-1.5 py-1 rounded-lg text-xs transition ${isPinned ? "text-amber-300" : "text-zinc-500 hover:text-amber-300"}" title="置頂焦點">${isPinned ? "★" : "☆"}</button>` : ""}
+              ${!isDone && !isSkipped ? `<button onclick="editTodoTitle('${t.id}')" class="px-1.5 py-1 rounded-lg text-xs text-zinc-500 hover:text-violet-300 transition" title="編輯標題">✎</button>` : ""}
+              ${!isDone && !isSkipped ? `<button onclick="skipTodo('${t.id}')" class="px-2 py-1 rounded-lg text-[11px] bg-white/5 hover:bg-zinc-600/40 text-zinc-400 hover:text-zinc-100 transition" title="今天不執行（不計入未完也不會復活）">跳過</button>` : ""}
+              ${!isDone && !isSkipped ? `<button onclick="postponeTodo('${t.id}')" class="px-2 py-1 rounded-lg text-[11px] bg-white/5 hover:bg-amber-500/20 text-zinc-300 hover:text-amber-200 transition" title="順延到明天">順延</button>` : ""}
+              ${isSkipped ? `<button onclick="skipTodo('${t.id}')" class="px-2 py-1 rounded-lg text-[11px] bg-white/5 hover:bg-violet-500/20 text-zinc-300 transition">恢復</button>` : ""}
               <button onclick="removeTodo('${t.id}')" class="text-zinc-500 hover:text-red-400 text-sm px-1" title="刪除">×</button>
             </div>
           </div>
@@ -996,6 +1097,26 @@
         await apiCall("updateTodo", { id, title: clean });
       } catch (err) {
         showToast("修改失敗：" + err.message, true);
+        await loadDay();
+      }
+    };
+
+    window.skipTodo = async (id) => {
+      const t = state.todos.find((x) => x.id === id);
+      if (!t) return;
+      t.status = t.status === "skipped" ? "pending" : "skipped";
+      if (t.status === "skipped") {
+        state.logs = state.logs.filter((l) => l.todo_id !== id);
+        showToast("已標記為跳過（重整不會再重新生成）");
+      } else {
+        showToast("已恢復為待辦");
+      }
+      renderTodos();
+      renderLogs();
+      try {
+        await apiCall("skipTodo", { id });
+      } catch (err) {
+        showToast("操作失敗：" + err.message, true);
         await loadDay();
       }
     };
@@ -1192,9 +1313,21 @@
       }
     });
 
-    // Calendar View Buttons
+    // Calendar & History View Buttons
     document.getElementById("calendarViewBtn").addEventListener("click", () => {
       setViewMode(state.view === "calendar" ? "daily" : "calendar");
+    });
+    document.getElementById("historyViewBtn").addEventListener("click", () => {
+      setViewMode(state.view === "history" ? "daily" : "history");
+    });
+    document.getElementById("histBackDailyBtn").addEventListener("click", () => setViewMode("daily"));
+    document.getElementById("histPrevMonthBtn").addEventListener("click", () => {
+      const [y, m] = state.date.split("-").map(Number);
+      loadDay(formatLocalDate(new Date(y, m - 2, 1)));
+    });
+    document.getElementById("histNextMonthBtn").addEventListener("click", () => {
+      const [y, m] = state.date.split("-").map(Number);
+      loadDay(formatLocalDate(new Date(y, m, 1)));
     });
     document.getElementById("calBackDailyBtn").addEventListener("click", () => setViewMode("daily"));
     document.getElementById("calPrevMonthBtn").addEventListener("click", () => {
