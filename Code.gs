@@ -12,7 +12,7 @@
 
 const SHEET_SCHEMAS = {
   Monthly_Rules: ["id", "day_of_month", "title", "active", "created_at", "rule_type", "weekdays", "interval_days", "start_date", "end_date"],
-  Daily_Todos: ["id", "date", "title", "source", "rule_id", "status", "created_at", "done_at", "pinned", "scope", "project_id"],
+  Daily_Todos: ["id", "date", "title", "source", "rule_id", "status", "created_at", "done_at", "pinned", "scope", "project_id", "target_count", "done_count", "parent_id"],
   Daily_Logs: ["id", "date", "title", "source", "todo_id", "tag", "created_at"],
   Projects: ["id", "title", "start_date", "end_date", "status", "created_at"],
 };
@@ -88,13 +88,16 @@ function doPost(e) {
       case "getToday":
         return jsonOut_(Object.assign({ ok: true }, getTodayData_(dateStr)));
       case "addTodo":
-        result = addTodo_(dateStr, body.title, body.scope, body.project_id);
+        result = addTodo_(dateStr, body.title, body.scope, body.project_id, body.target_count, body.parent_id);
         break;
       case "updateTodo":
         result = updateTodo_(body.id, body.title, body.pinned);
         break;
       case "toggleTodo":
         result = toggleTodo_(body.id, body.log_date || dateStr);
+        break;
+      case "incrementTodo":
+        result = incrementTodo_(body.id, Number(body.delta || 1), body.log_date || dateStr);
         break;
       case "skipTodo":
         result = skipTodo_(body.id);
@@ -315,18 +318,26 @@ function getTodayData_(dateStr) {
   const carryOverTodos = [];
 
   todos.forEach(function (t) {
+    const tCount = Math.max(1, Number(t.target_count || 1));
+    const st = String(t.status || "pending");
+    const dCount = t.done_count !== "" && t.done_count !== undefined
+      ? Math.max(0, Number(t.done_count || 0))
+      : (st === "done" ? tCount : 0);
     const clean = {
       id: String(t.id),
       date: String(t.date),
       title: String(t.title),
       source: String(t.source || "manual"),
       rule_id: String(t.rule_id || ""),
-      status: String(t.status || "pending"),
+      status: st,
       created_at: String(t.created_at || ""),
       done_at: String(t.done_at || ""),
       pinned: toBool_(t.pinned),
       scope: String(t.scope || "day"),
       project_id: String(t.project_id || ""),
+      target_count: tCount,
+      done_count: dCount,
+      parent_id: String(t.parent_id || ""),
     };
     if (clean.status === "archived") return;
 
@@ -436,18 +447,26 @@ function prefetchRangeData_(centerDateStr, beforeDays, afterDays) {
 
   const rawTodos = readRows_(sheets.Daily_Todos, SHEET_SCHEMAS.Daily_Todos);
   const todos = rawTodos.map(function (t) {
+    const tCount = Math.max(1, Number(t.target_count || 1));
+    const st = String(t.status || "pending");
+    const dCount = t.done_count !== "" && t.done_count !== undefined
+      ? Math.max(0, Number(t.done_count || 0))
+      : (st === "done" ? tCount : 0);
     return {
       id: String(t.id),
       date: String(t.date),
       title: String(t.title),
       source: String(t.source || "manual"),
       rule_id: String(t.rule_id || ""),
-      status: String(t.status || "pending"),
+      status: st,
       created_at: String(t.created_at || ""),
       done_at: String(t.done_at || ""),
       pinned: toBool_(t.pinned),
       scope: String(t.scope || "day"),
       project_id: String(t.project_id || ""),
+      target_count: tCount,
+      done_count: dCount,
+      parent_id: String(t.parent_id || ""),
     };
   }).filter(function (t) { return t.status !== "archived"; });
 
@@ -647,15 +666,17 @@ function computeStats_(allLogs, viewDateStr) {
   };
 }
 
-function addTodo_(dateStr, title, scope, projectId) {
+function addTodo_(dateStr, title, scope, projectId, targetCount, parentId) {
   const cleanTitle = String(title || "").trim();
   if (!cleanTitle) throw new Error("Todo title cannot be empty");
   const cleanScope = String(scope || "day");
   const cleanProjId = String(projectId || "");
+  const cleanTarget = Math.min(99, Math.max(1, Number(targetCount || 1)));
+  const cleanParent = String(parentId || "");
   const sheets = ensureSheets_();
   const id = genId_("td");
   const nowIso = new Date().toISOString();
-  sheets.Daily_Todos.appendRow([id, dateStr, cleanTitle, "manual", "", "pending", nowIso, "", false, cleanScope, cleanProjId]);
+  sheets.Daily_Todos.appendRow([id, dateStr, cleanTitle, "manual", "", "pending", nowIso, "", false, cleanScope, cleanProjId, cleanTarget, 0, cleanParent]);
   return {
     todo: {
       id: id,
@@ -669,6 +690,9 @@ function addTodo_(dateStr, title, scope, projectId) {
       pinned: false,
       scope: cleanScope,
       project_id: cleanProjId,
+      target_count: cleanTarget,
+      done_count: 0,
+      parent_id: cleanParent,
     },
   };
 }
@@ -764,6 +788,59 @@ function toggleTodo_(todoId, logDateOverride) {
   }
 
   return { id: String(target.id), status: nextStatus, done_at: nextDoneAt };
+}
+
+function incrementTodo_(todoId, delta, logDateOverride) {
+  const sheets = ensureSheets_();
+  const todos = readRows_(sheets.Daily_Todos, SHEET_SCHEMAS.Daily_Todos);
+  const target = todos.find(function (t) { return String(t.id) === String(todoId); });
+  if (!target) throw new Error("Todo not found: " + todoId);
+
+  const tCount = Math.max(1, Number(target.target_count || 1));
+  if (tCount <= 1) {
+    return toggleTodo_(todoId, logDateOverride);
+  }
+
+  const curCount = target.done_count !== "" && target.done_count !== undefined
+    ? Math.max(0, Number(target.done_count || 0))
+    : (String(target.status) === "done" ? tCount : 0);
+  const nextCount = Math.min(tCount, Math.max(0, curCount + Number(delta || 1)));
+  const nextStatus = nextCount >= tCount ? "done" : "pending";
+  const nowIso = new Date().toISOString();
+  const nextDoneAt = nextStatus === "done" ? nowIso : "";
+  const scope = String(target.scope || "day");
+  const logDate = scope === "day" ? String(target.date) : (logDateOverride || formatDate_(new Date()));
+
+  sheets.Daily_Todos.getRange(target._row, 6).setValue(nextStatus);
+  sheets.Daily_Todos.getRange(target._row, 8).setValue(nextDoneAt);
+  sheets.Daily_Todos.getRange(target._row, 12).setValue(tCount);
+  sheets.Daily_Todos.getRange(target._row, 13).setValue(nextCount);
+
+  const logs = readRows_(sheets.Daily_Logs, SHEET_SCHEMAS.Daily_Logs);
+  if (nextCount > curCount) {
+    let tag = "待辦完成";
+    if (scope === "week") tag = "本週目標";
+    else if (scope === "month") tag = "本月目標";
+    else if (scope === "project") tag = "計畫推進";
+    sheets.Daily_Logs.appendRow([
+      genId_("lg"),
+      logDate,
+      String(target.title) + " (" + nextCount + "/" + tCount + ")",
+      "todo",
+      String(target.id),
+      tag,
+      nowIso,
+    ]);
+  } else if (nextCount < curCount) {
+    for (let i = logs.length - 1; i >= 0; i--) {
+      if (String(logs[i].todo_id) === String(target.id)) {
+        sheets.Daily_Logs.deleteRow(logs[i]._row);
+        break;
+      }
+    }
+  }
+
+  return { id: String(target.id), status: nextStatus, done_count: nextCount, target_count: tCount };
 }
 
 function skipTodo_(todoId) {

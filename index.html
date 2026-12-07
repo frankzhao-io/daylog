@@ -348,6 +348,10 @@
         <form id="addTodoForm" class="flex gap-2 mb-4">
           <input id="todoTitleInput" type="text" placeholder="新增今日待辦，按 Enter 送出..."
             class="flex-1 min-w-0 rounded-xl bg-black/30 border border-white/10 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-violet-400" />
+          <div id="todoTargetWrap" class="hidden items-center gap-1 bg-black/30 border border-white/10 rounded-xl px-2 text-xs text-zinc-300 shrink-0">
+            <input id="todoTargetInput" type="number" min="1" max="99" value="1" title="目標次數" class="w-10 bg-transparent text-center font-bold text-amber-300 focus:outline-none" />
+            <span>次</span>
+          </div>
           <button type="submit" class="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold transition shrink-0">加入</button>
         </form>
 
@@ -434,7 +438,7 @@
     const LS_DEMO_KEY = "daylog_demo_db_v1";
     const LS_TAGS_KEY = "daylog_tags_v1";
     const LS_SPECIAL_KEY = "daylog_special_dates_v1";
-    const LS_CACHE_KEY = "daylog_cache_v3";
+    const LS_CACHE_KEY = "daylog_cache_v4";
     let loadSeq = 0;
 
     const BUILTIN_HOLIDAYS = {
@@ -770,7 +774,7 @@
         };
       }
       if (action === "addTodo") {
-        const todo = { id: genId("td"), date: dateStr, title: payload.title, source: "manual", rule_id: "", status: "pending", done_at: "", pinned: false, scope: payload.scope || "day", project_id: payload.project_id || "" };
+        const todo = { id: genId("td"), date: dateStr, title: payload.title, source: "manual", rule_id: "", status: "pending", done_at: "", pinned: false, scope: payload.scope || "day", project_id: payload.project_id || "", target_count: Math.max(1, Number(payload.target_count || 1)), done_count: 0, parent_id: payload.parent_id || "" };
         db.todos.push(todo);
         saveDemoDb(db);
         return { ok: true, todo };
@@ -807,6 +811,27 @@
             }
           } else {
             db.logs = db.logs.filter((l) => l.todo_id !== t.id);
+          }
+          saveDemoDb(db);
+        }
+        return { ok: true };
+      }
+      if (action === "incrementTodo") {
+        const t = db.todos.find((x) => x.id === payload.id);
+        if (t) {
+          const tCount = Math.max(1, Number(t.target_count || 1));
+          const cur = Number(t.done_count || 0);
+          const next = Math.min(tCount, Math.max(0, cur + Number(payload.delta || 1)));
+          t.done_count = next;
+          t.status = next >= tCount ? "done" : "pending";
+          t.done_at = t.status === "done" ? nowIso : "";
+          const logDate = (t.scope || "day") === "day" ? t.date : (payload.log_date || dateStr);
+          if (next > cur) {
+            db.logs.push({ id: genId("lg"), date: logDate, title: `${t.title} (${next}/${tCount})`, source: "todo", todo_id: t.id, tag: t.scope === "week" ? "本週目標" : (t.scope === "month" ? "本月目標" : "計畫推進"), created_at: nowIso });
+          } else if (next < cur) {
+            for (let i = db.logs.length - 1; i >= 0; i--) {
+              if (db.logs[i].todo_id === t.id) { db.logs.splice(i, 1); break; }
+            }
           }
           saveDemoDb(db);
         }
@@ -1331,6 +1356,14 @@
       const isProj = state.todoScope === "project";
       document.getElementById("addTodoForm").classList.toggle("hidden", isProj);
       document.getElementById("addProjectForm").classList.toggle("hidden", !isProj);
+      const targetWrap = document.getElementById("todoTargetWrap");
+      if (state.todoScope === "week" || state.todoScope === "month") {
+        targetWrap.classList.remove("hidden");
+        targetWrap.classList.add("flex");
+      } else {
+        targetWrap.classList.add("hidden");
+        targetWrap.classList.remove("flex");
+      }
       document.getElementById("carryOverBox").classList.toggle("hidden", state.todoScope !== "day" || !state.carryOver.length);
       const phMap = { day: "新增今日待辦，按 Enter 送出...", week: "新增本週彈性待辦（本週內完成即可）...", month: "新增本月彈性待辦（本月內完成即可）..." };
       document.getElementById("todoTitleInput").placeholder = phMap[state.todoScope] || phMap.day;
@@ -1352,32 +1385,51 @@
           return;
         }
         list.innerHTML = state.projects.map((p) => {
-          const steps = p.steps || [];
-          const doneC = steps.filter((s) => s.status === "done").length;
-          const pPct = steps.length ? Math.round((doneC / steps.length) * 100) : 0;
+          const allSteps = p.steps || [];
+          const topSteps = allSteps.filter((s) => !s.parent_id);
+          const doneC = allSteps.filter((s) => s.status === "done").length;
+          const pPct = allSteps.length ? Math.round((doneC / allSteps.length) * 100) : 0;
           const range = p.start_date || p.end_date ? `${(p.start_date || "").slice(5)} ~ ${(p.end_date || "").slice(5)}` : "無期限";
-          const stepsHtml = steps.map((s) => `
-            <div class="flex items-center justify-between gap-2 py-1 pl-2 border-l border-white/10">
-              <button type="button" onclick="toggleTodo('${s.id}')" class="flex items-center gap-2 min-w-0 flex-1 text-left">
-                <span class="w-4 h-4 rounded border flex items-center justify-center shrink-0 text-[10px] ${s.status === "done" ? "bg-emerald-500 border-emerald-400 text-zinc-950 font-bold" : "border-zinc-600"}">${s.status === "done" ? "✓" : ""}</span>
-                <span class="text-xs truncate ${s.status === "done" ? "line-through text-zinc-500" : "text-zinc-200"}">${esc(s.title)}</span>
-              </button>
-              <button type="button" onclick="removeTodo('${s.id}')" class="text-zinc-500 hover:text-red-400 text-xs px-1">×</button>
-            </div>`).join("");
+          const renderStepRow = (s, isChild = false) => {
+            const tCount = Math.max(1, Number(s.target_count || 1));
+            const dCount = Number(s.done_count || (s.status === "done" ? tCount : 0));
+            const countPill = tCount > 1
+              ? `<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 shrink-0">${dCount}/${tCount}</span>
+                 <button type="button" onclick="incrementTodo('${s.id}', -1)" class="px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/10 text-[10px] text-zinc-300">-1</button>
+                 <button type="button" onclick="incrementTodo('${s.id}', 1)" class="px-1.5 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-[10px] text-emerald-200 font-bold">+1</button>`
+              : "";
+            return `
+              <div class="flex items-center justify-between gap-2 py-1 ${isChild ? "pl-5 border-l border-emerald-500/25 ml-2" : "pl-2 border-l border-white/10"}">
+                <button type="button" onclick="${tCount > 1 ? `incrementTodo('${s.id}', 1)` : `toggleTodo('${s.id}')`}" class="flex items-center gap-2 min-w-0 flex-1 text-left">
+                  <span class="w-4 h-4 rounded border flex items-center justify-center shrink-0 text-[10px] ${s.status === "done" ? "bg-emerald-500 border-emerald-400 text-zinc-950 font-bold" : "border-zinc-600"}">${s.status === "done" ? "✓" : ""}</span>
+                  <span class="text-xs truncate ${s.status === "done" ? "line-through text-zinc-500" : "text-zinc-200"}">${esc(s.title)}</span>
+                </button>
+                <div class="flex items-center gap-1 shrink-0">
+                  ${countPill}
+                  ${!isChild ? `<button type="button" onclick="addProjectSubItem('${p.id}', '${s.id}')" class="px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/10 text-[10px] text-zinc-400 hover:text-emerald-200" title="新增細項">+細項</button>` : ""}
+                  <button type="button" onclick="removeTodo('${s.id}')" class="text-zinc-500 hover:text-red-400 text-xs px-1">×</button>
+                </div>
+              </div>`;
+          };
+          const stepsHtml = topSteps.map((s) => {
+            const children = allSteps.filter((c) => c.parent_id === s.id);
+            return renderStepRow(s, false) + children.map((c) => renderStepRow(c, true)).join("");
+          }).join("");
           return `
             <div class="glass-soft rounded-xl p-3 space-y-2">
               <div class="flex items-center justify-between gap-2">
                 <div class="min-w-0">
                   <div class="text-sm font-bold text-white truncate">${esc(p.title)}</div>
-                  <div class="text-[10px] text-emerald-300/80 font-mono">${range} · ${doneC}/${steps.length} (${pPct}%)</div>
+                  <div class="text-[10px] text-emerald-300/80 font-mono">${range} · ${doneC}/${allSteps.length} (${pPct}%)</div>
                 </div>
                 <button type="button" onclick="removeProject('${p.id}')" class="text-zinc-500 hover:text-red-400 text-sm px-1" title="刪除計畫">×</button>
               </div>
               <div class="h-1.5 rounded-full bg-white/10 overflow-hidden"><div class="h-full bg-emerald-400 transition-all" style="width:${pPct}%"></div></div>
-              <div class="space-y-1">${stepsHtml}</div>
+              <div class="space-y-0.5">${stepsHtml}</div>
               <form onsubmit="addProjectStep(event, '${p.id}')" class="flex gap-1.5 pt-1">
-                <input id="pstep_${p.id}" type="text" placeholder="新增步驟..." class="flex-1 min-w-0 rounded-lg bg-black/30 border border-white/10 px-2.5 py-1 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-400" />
-                <button type="submit" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-200 text-[11px] font-semibold shrink-0">+ 步驟</button>
+                <input id="pstep_${p.id}" type="text" placeholder="新增子項目..." class="flex-1 min-w-0 rounded-lg bg-black/30 border border-white/10 px-2.5 py-1 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-400" />
+                <input id="pstepCnt_${p.id}" type="number" min="1" max="99" value="1" title="次數" class="w-11 rounded-lg bg-black/30 border border-white/10 px-1 py-1 text-xs text-center text-amber-300 font-semibold" />
+                <button type="submit" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-200 text-[11px] font-semibold shrink-0">+ 子項目</button>
               </form>
             </div>`;
         }).join("");
@@ -1411,15 +1463,22 @@
         const isDone = t.status === "done";
         const isSkipped = t.status === "skipped";
         const isPinned = Boolean(t.pinned);
+        const tCount = Math.max(1, Number(t.target_count || 1));
+        const dCount = Number(t.done_count || (isDone ? tCount : 0));
         let srcBadge = t.source === "monthly"
           ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/25 shrink-0">例行</span>`
           : `<span class="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/25 shrink-0">新增</span>`;
         if (state.todoScope === "week") srcBadge = `<span class="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/25 shrink-0">本週</span>`;
         else if (state.todoScope === "month") srcBadge = `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/25 shrink-0">本月</span>`;
+        const countControls = tCount > 1 && !isSkipped
+          ? `<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 shrink-0">${dCount}/${tCount}</span>
+             <button onclick="incrementTodo('${t.id}', -1)" class="px-1.5 py-0.5 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] text-zinc-300">-1</button>
+             <button onclick="incrementTodo('${t.id}', 1)" class="px-1.5 py-0.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-[11px] text-emerald-200 font-bold">+1</button>`
+          : "";
         const rowBorder = isPinned && !isDone && !isSkipped ? "border-amber-400/35 bg-amber-500/[0.04]" : (isSkipped ? "opacity-50" : "hover:border-white/15");
         return `
           <div class="glass-soft ${rowBorder} rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 group transition">
-            <button onclick="${isSkipped ? `skipTodo('${t.id}')` : `toggleTodo('${t.id}')`}" class="flex items-center gap-2.5 min-w-0 flex-1 text-left">
+            <button onclick="${isSkipped ? `skipTodo('${t.id}')` : (tCount > 1 ? `incrementTodo('${t.id}', 1)` : `toggleTodo('${t.id}')`)}" class="flex items-center gap-2.5 min-w-0 flex-1 text-left">
               <span class="w-5 h-5 rounded-lg border flex items-center justify-center shrink-0 transition ${isDone ? "bg-violet-600 border-violet-500 text-white" : (isSkipped ? "border-zinc-700 text-zinc-500" : "border-zinc-600 hover:border-violet-400")}">
                 ${isDone ? "✓" : (isSkipped ? "—" : "")}
               </span>
@@ -1427,6 +1486,7 @@
               ${isSkipped ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-zinc-700/60 text-zinc-300 shrink-0">已跳過</span>` : srcBadge}
             </button>
             <div class="flex items-center gap-1 shrink-0">
+              ${countControls}
               ${!isDone && !isSkipped ? `<button onclick="togglePin('${t.id}')" class="px-1.5 py-1 rounded-lg text-xs transition ${isPinned ? "text-amber-300" : "text-zinc-500 hover:text-amber-300"}" title="置頂焦點">${isPinned ? "★" : "☆"}</button>` : ""}
               ${!isDone && !isSkipped ? `<button onclick="editTodoTitle('${t.id}')" class="px-1.5 py-1 rounded-lg text-xs text-zinc-500 hover:text-violet-300 transition" title="編輯標題">✎</button>` : ""}
               ${!isDone && !isSkipped && state.todoScope === "day" ? `<button onclick="skipTodo('${t.id}')" class="px-2 py-1 rounded-lg text-[11px] bg-white/5 hover:bg-zinc-600/40 text-zinc-400 hover:text-zinc-100 transition" title="今天不執行（不計入未完也不會復活）">跳過</button>` : ""}
@@ -1639,30 +1699,91 @@
       }
     };
 
+    window.incrementTodo = async (id, delta = 1) => {
+      const { todo: t, project: p } = findTodoAnywhere(id);
+      if (!t) return;
+      const tCount = Math.max(1, Number(t.target_count || 1));
+      const cur = Number(t.done_count || (t.status === "done" ? tCount : 0));
+      const next = Math.min(tCount, Math.max(0, cur + delta));
+      if (next === cur) return;
+      t.done_count = next;
+      t.status = next >= tCount ? "done" : "pending";
+      if (p) {
+        p.done_count = (p.steps || []).filter((s) => s.status === "done").length;
+      }
+      if (next > cur) {
+        let tag = t.scope === "week" ? "本週目標" : (t.scope === "month" ? "本月目標" : "計畫推進");
+        state.logs.push({ id: "tmp_" + id + "_" + next, date: state.date, title: `${t.title} (${next}/${tCount})`, source: "todo", todo_id: id, tag });
+      } else {
+        for (let i = state.logs.length - 1; i >= 0; i--) {
+          if (state.logs[i].todo_id === id) { state.logs.splice(i, 1); break; }
+        }
+      }
+      renderTodos();
+      renderLogs();
+      renderStatsAndHeatmap();
+      renderCalendar();
+      try {
+        await apiCall("incrementTodo", { id, delta, log_date: state.date });
+      } catch (err) {
+        showToast("更新次數失敗：" + err.message, true);
+        await loadDay();
+      }
+    };
+
     window.addProjectStep = async (e, projectId) => {
       e.preventDefault();
       const inp = document.getElementById(`pstep_${projectId}`);
+      const cntInp = document.getElementById(`pstepCnt_${projectId}`);
       const title = inp ? inp.value.trim() : "";
       if (!title) return;
+      const target_count = Math.min(99, Math.max(1, parseInt(cntInp ? cntInp.value : "1", 10) || 1));
       inp.value = "";
+      if (cntInp) cntInp.value = "1";
       const proj = state.projects.find((p) => p.id === projectId);
       const tempId = genId("tmp");
       if (proj) {
         if (!proj.steps) proj.steps = [];
-        proj.steps.push({ id: tempId, date: state.date, title, source: "manual", status: "pending", scope: "project", project_id: projectId });
+        proj.steps.push({ id: tempId, date: state.date, title, source: "manual", status: "pending", scope: "project", project_id: projectId, target_count, done_count: 0, parent_id: "" });
         proj.total_count = proj.steps.length;
       }
       renderTodos();
       renderCalendar();
       try {
-        const res = await apiCall("addTodo", { title, scope: "project", project_id: projectId });
+        const res = await apiCall("addTodo", { title, scope: "project", project_id: projectId, target_count });
         if (res.todo && proj) {
           const idx = proj.steps.findIndex((s) => s.id === tempId);
           if (idx >= 0) proj.steps[idx] = res.todo;
           renderTodos();
         }
       } catch (err) {
-        showToast("新增步驟失敗：" + err.message, true);
+        showToast("新增子項目失敗：" + err.message, true);
+        await loadDay();
+      }
+    };
+
+    window.addProjectSubItem = async (projectId, parentId) => {
+      const title = prompt("輸入這個子項目底下的細項：");
+      if (!title || !title.trim()) return;
+      const clean = title.trim();
+      const proj = state.projects.find((p) => p.id === projectId);
+      const tempId = genId("tmp");
+      if (proj) {
+        if (!proj.steps) proj.steps = [];
+        proj.steps.push({ id: tempId, date: state.date, title: clean, source: "manual", status: "pending", scope: "project", project_id: projectId, target_count: 1, done_count: 0, parent_id: parentId });
+        proj.total_count = proj.steps.length;
+      }
+      renderTodos();
+      renderCalendar();
+      try {
+        const res = await apiCall("addTodo", { title: clean, scope: "project", project_id: projectId, target_count: 1, parent_id: parentId });
+        if (res.todo && proj) {
+          const idx = proj.steps.findIndex((s) => s.id === tempId);
+          if (idx >= 0) proj.steps[idx] = res.todo;
+          renderTodos();
+        }
+      } catch (err) {
+        showToast("新增細項失敗：" + err.message, true);
         await loadDay();
       }
     };
@@ -1742,17 +1863,20 @@
     document.getElementById("addTodoForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const input = document.getElementById("todoTitleInput");
+      const cntEl = document.getElementById("todoTargetInput");
       const title = input.value.trim();
       if (!title) return;
-      input.value = "";
       const scope = state.todoScope || "day";
+      const target_count = (scope === "week" || scope === "month") ? Math.min(99, Math.max(1, parseInt(cntEl.value || "1", 10) || 1)) : 1;
+      input.value = "";
+      cntEl.value = "1";
       const tempId = genId("tmp");
       const targetArr = scope === "week" ? state.weekTodos : (scope === "month" ? state.monthTodos : state.todos);
-      targetArr.push({ id: tempId, date: state.date, title, source: "manual", rule_id: "", status: "pending", pinned: false, scope, project_id: "" });
+      targetArr.push({ id: tempId, date: state.date, title, source: "manual", rule_id: "", status: "pending", pinned: false, scope, project_id: "", target_count, done_count: 0, parent_id: "" });
       renderTodos();
       renderCalendar();
       try {
-        const res = await apiCall("addTodo", { title, scope });
+        const res = await apiCall("addTodo", { title, scope, target_count });
         if (res.todo) {
           const idx = targetArr.findIndex((t) => t.id === tempId);
           if (idx >= 0) targetArr[idx] = res.todo;
