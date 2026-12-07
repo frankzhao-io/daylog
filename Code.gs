@@ -17,6 +17,26 @@ const SHEET_SCHEMAS = {
   Projects: ["id", "title", "start_date", "end_date", "status", "created_at"],
 };
 
+function getCacheVer_() {
+  try {
+    const cache = CacheService.getScriptCache();
+    let v = cache.get("daylog_ver");
+    if (!v) {
+      v = String(Date.now());
+      cache.put("daylog_ver", v, 21600);
+    }
+    return v;
+  } catch (err) {
+    return "0";
+  }
+}
+
+function bumpCacheVer_() {
+  try {
+    CacheService.getScriptCache().put("daylog_ver", String(Date.now()), 21600);
+  } catch (err) {}
+}
+
 function doGet(e) {
   try {
     const params = (e && e.parameter) || {};
@@ -27,7 +47,23 @@ function doGet(e) {
     }
     if (action === "getToday") {
       const dateStr = normalizeDateStr_(params.date);
-      return jsonOut_(Object.assign({ ok: true }, getTodayData_(dateStr)));
+      const cacheKey = "day_" + getCacheVer_() + "_" + dateStr;
+      try {
+        const hit = CacheService.getScriptCache().get(cacheKey);
+        if (hit) return ContentService.createTextOutput(hit).setMimeType(ContentService.MimeType.JSON);
+      } catch (err) {}
+      const payload = Object.assign({ ok: true }, getTodayData_(dateStr));
+      const jsonStr = JSON.stringify(payload);
+      try {
+        if (jsonStr.length < 95000) CacheService.getScriptCache().put(cacheKey, jsonStr, 600);
+      } catch (err) {}
+      return ContentService.createTextOutput(jsonStr).setMimeType(ContentService.MimeType.JSON);
+    }
+    if (action === "prefetchRange") {
+      const center = normalizeDateStr_(params.center || params.date);
+      const before = Math.min(7, Math.max(0, Number(params.before || 3)));
+      const after = Math.min(14, Math.max(0, Number(params.after || 7)));
+      return jsonOut_(Object.assign({ ok: true }, prefetchRangeData_(center, before, after)));
     }
     if (action === "exportAll") {
       return jsonOut_(Object.assign({ ok: true }, exportAllData_()));
@@ -46,39 +82,55 @@ function doPost(e) {
 
     const action = body.action || "";
     const dateStr = normalizeDateStr_(body.date);
+    let result = null;
 
     switch (action) {
       case "getToday":
         return jsonOut_(Object.assign({ ok: true }, getTodayData_(dateStr)));
       case "addTodo":
-        return jsonOut_(Object.assign({ ok: true }, addTodo_(dateStr, body.title, body.scope, body.project_id)));
+        result = addTodo_(dateStr, body.title, body.scope, body.project_id);
+        break;
       case "updateTodo":
-        return jsonOut_(Object.assign({ ok: true }, updateTodo_(body.id, body.title, body.pinned)));
+        result = updateTodo_(body.id, body.title, body.pinned);
+        break;
       case "toggleTodo":
-        return jsonOut_(Object.assign({ ok: true }, toggleTodo_(body.id, body.log_date || dateStr)));
+        result = toggleTodo_(body.id, body.log_date || dateStr);
+        break;
       case "skipTodo":
-        return jsonOut_(Object.assign({ ok: true }, skipTodo_(body.id)));
+        result = skipTodo_(body.id);
+        break;
       case "postponeTodo":
-        return jsonOut_(Object.assign({ ok: true }, postponeTodo_(body.id, body.target_date)));
+        result = postponeTodo_(body.id, body.target_date);
+        break;
       case "carryOverTodos":
-        return jsonOut_(Object.assign({ ok: true }, carryOverTodos_(body.ids || [], body.target_date || dateStr, body.mode || "move")));
+        result = carryOverTodos_(body.ids || [], body.target_date || dateStr, body.mode || "move");
+        break;
       case "deleteTodo":
-        return jsonOut_(Object.assign({ ok: true }, deleteRowById_("Daily_Todos", body.id)));
+        result = deleteRowById_("Daily_Todos", body.id);
+        break;
       case "addLog":
-        return jsonOut_(Object.assign({ ok: true }, addLog_(dateStr, body.title, body.tag || "")));
+        result = addLog_(dateStr, body.title, body.tag || "");
+        break;
       case "deleteLog":
-        return jsonOut_(Object.assign({ ok: true }, deleteRowById_("Daily_Logs", body.id)));
+        result = deleteRowById_("Daily_Logs", body.id);
+        break;
       case "saveMonthlyRule":
-        return jsonOut_(Object.assign({ ok: true }, saveMonthlyRule_(body)));
+        result = saveMonthlyRule_(body);
+        break;
       case "deleteMonthlyRule":
-        return jsonOut_(Object.assign({ ok: true }, deleteRowById_("Monthly_Rules", body.id)));
+        result = deleteRowById_("Monthly_Rules", body.id);
+        break;
       case "saveProject":
-        return jsonOut_(Object.assign({ ok: true }, saveProject_(body)));
+        result = saveProject_(body);
+        break;
       case "deleteProject":
-        return jsonOut_(Object.assign({ ok: true }, deleteRowById_("Projects", body.id)));
+        result = deleteRowById_("Projects", body.id);
+        break;
       default:
         return jsonOut_({ ok: false, error: "Unknown POST action: " + action });
     }
+    bumpCacheVer_();
+    return jsonOut_(Object.assign({ ok: true }, result));
   } catch (err) {
     return jsonOut_({ ok: false, error: String(err.message || err) });
   }
@@ -359,6 +411,148 @@ function getTodayData_(dateStr) {
     stats: stats,
     calendar_days: calendarDays,
   };
+}
+
+function prefetchRangeData_(centerDateStr, beforeDays, afterDays) {
+  const sheets = ensureSheets_();
+  const rules = readRows_(sheets.Monthly_Rules, SHEET_SCHEMAS.Monthly_Rules).map(function (r) {
+    return {
+      id: String(r.id),
+      day_of_month: Number(r.day_of_month || 1),
+      title: String(r.title),
+      active: toBool_(r.active),
+      created_at: String(r.created_at || ""),
+      rule_type: String(r.rule_type || "monthly"),
+      weekdays: String(r.weekdays || ""),
+      interval_days: Number(r.interval_days || 1),
+      start_date: String(r.start_date || ""),
+      end_date: String(r.end_date || ""),
+    };
+  });
+  rules.sort(function (a, b) {
+    if (a.rule_type !== b.rule_type) return String(a.rule_type).localeCompare(String(b.rule_type));
+    return a.day_of_month - b.day_of_month;
+  });
+
+  const rawTodos = readRows_(sheets.Daily_Todos, SHEET_SCHEMAS.Daily_Todos);
+  const todos = rawTodos.map(function (t) {
+    return {
+      id: String(t.id),
+      date: String(t.date),
+      title: String(t.title),
+      source: String(t.source || "manual"),
+      rule_id: String(t.rule_id || ""),
+      status: String(t.status || "pending"),
+      created_at: String(t.created_at || ""),
+      done_at: String(t.done_at || ""),
+      pinned: toBool_(t.pinned),
+      scope: String(t.scope || "day"),
+      project_id: String(t.project_id || ""),
+    };
+  }).filter(function (t) { return t.status !== "archived"; });
+
+  const projectStepsMap = {};
+  todos.forEach(function (t) {
+    if (t.scope === "project" && t.project_id) {
+      if (!projectStepsMap[t.project_id]) projectStepsMap[t.project_id] = [];
+      projectStepsMap[t.project_id].push(t);
+    }
+  });
+
+  const projects = readRows_(sheets.Projects, SHEET_SCHEMAS.Projects)
+    .filter(function (p) { return String(p.status || "active") !== "archived"; })
+    .map(function (p) {
+      const pid = String(p.id);
+      const steps = projectStepsMap[pid] || [];
+      return {
+        id: pid,
+        title: String(p.title),
+        start_date: String(p.start_date || ""),
+        end_date: String(p.end_date || ""),
+        status: String(p.status || "active"),
+        created_at: String(p.created_at || ""),
+        steps: steps,
+        done_count: steps.filter(function (s) { return s.status === "done"; }).length,
+        total_count: steps.length,
+      };
+    });
+
+  const allLogs = readRows_(sheets.Daily_Logs, SHEET_SCHEMAS.Daily_Logs).map(function (l) {
+    return {
+      id: String(l.id),
+      date: String(l.date),
+      title: String(l.title),
+      source: String(l.source || "manual"),
+      todo_id: String(l.todo_id || ""),
+      tag: String(l.tag || ""),
+      created_at: String(l.created_at || ""),
+    };
+  });
+
+  const realTodayStr = formatDate_(new Date());
+  const monthMetaCache = {};
+  const days = {};
+
+  for (let offset = -beforeDays; offset <= afterDays; offset++) {
+    const ds = addDays_(centerDateStr, offset);
+    const mp = ds.slice(0, 7);
+    if (!monthMetaCache[mp]) {
+      monthMetaCache[mp] = {
+        stats: computeStats_(allLogs, ds),
+        calendar_days: buildCalendarMonth_(ds, rules, todos, allLogs),
+        month_logs: allLogs
+          .filter(function (l) { return l.date.slice(0, 7) === mp; })
+          .sort(function (a, b) {
+            if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+            return String(a.created_at) < String(b.created_at) ? 1 : -1;
+          }),
+      };
+    }
+    const dtView = parseDateLocal_(ds);
+    const dow = dtView.getDay();
+    const weekStart = addDays_(ds, dow === 0 ? -6 : 1 - dow);
+    const weekEnd = addDays_(weekStart, 6);
+    const minCarryDate = addDays_(ds, -7);
+
+    const dayTodos = todos.filter(function (t) { return t.scope === "day" && t.date === ds; });
+    const existingRuleIds = {};
+    dayTodos.forEach(function (t) { if (t.source === "monthly" && t.rule_id) existingRuleIds[t.rule_id] = true; });
+    rules.forEach(function (r) {
+      if (isRuleTriggeredOnDate_(r, ds) && !existingRuleIds[r.id]) {
+        dayTodos.push({
+          id: "v_" + r.id + "_" + ds,
+          date: ds,
+          title: r.title,
+          source: "monthly",
+          rule_id: r.id,
+          status: "pending",
+          created_at: "",
+          done_at: "",
+          pinned: false,
+          scope: "day",
+          project_id: "",
+        });
+      }
+    });
+
+    days[ds] = {
+      date: ds,
+      week_range: { start: weekStart, end: weekEnd },
+      todos: dayTodos,
+      week_todos: todos.filter(function (t) { return t.scope === "week" && t.date >= weekStart && t.date <= weekEnd; }),
+      month_todos: todos.filter(function (t) { return t.scope === "month" && t.date.slice(0, 7) === mp; }),
+      projects: projects,
+      carry_over_todos: ds === realTodayStr
+        ? todos.filter(function (t) { return t.scope === "day" && t.source !== "monthly" && t.status === "pending" && t.date < ds && t.date >= minCarryDate; })
+        : [],
+      logs: allLogs.filter(function (l) { return l.date === ds; }),
+      month_logs: monthMetaCache[mp].month_logs,
+      monthly_rules: rules,
+      stats: monthMetaCache[mp].stats,
+      calendar_days: monthMetaCache[mp].calendar_days,
+    };
+  }
+  return { days: days };
 }
 
 function buildCalendarMonth_(viewDateStr, rules, allTodos, allLogs) {

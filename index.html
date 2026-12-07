@@ -908,6 +908,8 @@
           if (state.config.gasToken) u.searchParams.set("token", state.config.gasToken);
           res = await fetch(u.toString());
         } else {
+          // Invalidate local cache on mutations so prefetched days stay fresh
+          clearDayCache();
           res = await fetch(state.config.gasUrl.trim(), {
             method: "POST",
             headers: { "Content-Type": "text/plain;charset=utf-8" },
@@ -927,6 +929,11 @@
       }
     }
 
+    function clearDayCache() {
+      try { localStorage.removeItem(LS_CACHE_KEY); } catch {}
+      lastPrefetchedCenter = "";
+    }
+
     function getCachedDay(dateStr) {
       try {
         const all = JSON.parse(localStorage.getItem(LS_CACHE_KEY) || "{}");
@@ -939,9 +946,42 @@
         const all = JSON.parse(localStorage.getItem(LS_CACHE_KEY) || "{}");
         all[dateStr] = data;
         const keys = Object.keys(all);
-        if (keys.length > 15) delete all[keys[0]];
+        if (keys.length > 35) delete all[keys[0]];
         localStorage.setItem(LS_CACHE_KEY, JSON.stringify(all));
       } catch {}
+    }
+
+    function setCachedBatch(daysMap) {
+      try {
+        const all = JSON.parse(localStorage.getItem(LS_CACHE_KEY) || "{}");
+        Object.keys(daysMap || {}).forEach((d) => { all[d] = daysMap[d]; });
+        const keys = Object.keys(all);
+        while (keys.length > 35) {
+          delete all[keys.shift()];
+        }
+        localStorage.setItem(LS_CACHE_KEY, JSON.stringify(all));
+      } catch {}
+    }
+
+    let prefetchTimer = null;
+    let lastPrefetchedCenter = "";
+    function schedulePrefetch(centerDate) {
+      if (!isRemoteMode() || lastPrefetchedCenter === centerDate) return;
+      clearTimeout(prefetchTimer);
+      prefetchTimer = setTimeout(async () => {
+        try {
+          lastPrefetchedCenter = centerDate;
+          const u = new URL(state.config.gasUrl.trim());
+          u.searchParams.set("action", "prefetchRange");
+          u.searchParams.set("center", centerDate);
+          u.searchParams.set("before", "3");
+          u.searchParams.set("after", "7");
+          if (state.config.gasToken) u.searchParams.set("token", state.config.gasToken);
+          const r = await fetch(u.toString());
+          const d = await r.json();
+          if (d.ok && d.days) setCachedBatch(d.days);
+        } catch {}
+      }, 350);
     }
 
     function applyDayData(data) {
@@ -974,7 +1014,10 @@
         const data = await apiCall("getToday", { date: dateStr });
         if (seq !== loadSeq) return;
         applyDayData(data);
-        if (isRemoteMode()) setCachedDay(dateStr, data);
+        if (isRemoteMode()) {
+          setCachedDay(dateStr, data);
+          schedulePrefetch(dateStr);
+        }
       } catch (err) {
         if (seq === loadSeq) showToast("同步失敗：" + err.message, true);
       }
