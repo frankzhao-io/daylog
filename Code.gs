@@ -308,13 +308,21 @@ function buildCalendarMonth_(viewDateStr, rules, allTodos, allLogs) {
   const daysInMonth = new Date(y, m, 0).getDate();
 
   const todoMap = {};
+  const skippedRulesByDate = {};
   allTodos.forEach(function (t) {
     const d = String(t.date || "");
     const st = String(t.status || "");
-    if (d.slice(0, 7) === monthPrefix && st !== "archived" && st !== "skipped") {
-      if (!todoMap[d]) todoMap[d] = { total: 0, done: 0 };
-      todoMap[d].total += 1;
-      if (st === "done") todoMap[d].done += 1;
+    if (d.slice(0, 7) === monthPrefix) {
+      if (st === "skipped" || st === "archived") {
+        if (t.rule_id) {
+          if (!skippedRulesByDate[d]) skippedRulesByDate[d] = {};
+          skippedRulesByDate[d][String(t.rule_id)] = true;
+        }
+      } else {
+        if (!todoMap[d]) todoMap[d] = { total: 0, done: 0 };
+        todoMap[d].total += 1;
+        if (st === "done") todoMap[d].done += 1;
+      }
     }
   });
 
@@ -330,8 +338,9 @@ function buildCalendarMonth_(viewDateStr, rules, allTodos, allLogs) {
   for (let d = 1; d <= daysInMonth; d++) {
     const ds = y + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0");
     const dueTitles = [];
+    const skipMap = skippedRulesByDate[ds] || {};
     rules.forEach(function (r) {
-      if (isRuleTriggeredOnDate_(r, ds)) dueTitles.push(r.title);
+      if (isRuleTriggeredOnDate_(r, ds) && !skipMap[r.id]) dueTitles.push(r.title);
     });
     const td = todoMap[ds] || { total: 0, done: 0 };
     out.push({
