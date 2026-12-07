@@ -326,6 +326,15 @@
             <input id="projEndInput" type="date" class="flex-1 min-w-[115px] rounded-xl bg-black/30 border border-white/10 px-2 py-1.5 text-xs text-white [color-scheme:dark]" />
           </div>
 
+          <div id="ruleCatRow" class="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <input id="ruleCategoryInput" type="text" placeholder="分類（選填，如：遊戲每日）"
+              class="w-40 rounded-lg bg-black/30 border border-white/10 px-2.5 py-1 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-violet-400" />
+            <button type="button" onclick="setRuleCat('遊戲每日')" class="px-2 py-0.5 rounded-full bg-white/5 hover:bg-violet-500/20 border border-white/10 text-zinc-300">遊戲每日</button>
+            <button type="button" onclick="setRuleCat('學習')" class="px-2 py-0.5 rounded-full bg-white/5 hover:bg-violet-500/20 border border-white/10 text-zinc-300">學習</button>
+            <button type="button" onclick="setRuleCat('生活')" class="px-2 py-0.5 rounded-full bg-white/5 hover:bg-violet-500/20 border border-white/10 text-zinc-300">生活</button>
+            <button type="button" onclick="setRuleCat('帳務')" class="px-2 py-0.5 rounded-full bg-white/5 hover:bg-violet-500/20 border border-white/10 text-zinc-300">帳務</button>
+          </div>
+
           <div class="flex gap-2">
             <input id="ruleTitleInput" type="text" placeholder="固定事項標題..."
               class="flex-1 min-w-0 rounded-xl bg-black/30 border border-white/10 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-violet-400" />
@@ -437,7 +446,7 @@
     const LS_DEMO_KEY = "daylog_demo_db_v1";
     const LS_TAGS_KEY = "daylog_tags_v1";
     const LS_SPECIAL_KEY = "daylog_special_dates_v1";
-    const LS_CACHE_KEY = "daylog_cache_v4";
+    const LS_CACHE_KEY = "daylog_cache_v5";
     let loadSeq = 0;
 
     const BUILTIN_HOLIDAYS = {
@@ -543,6 +552,7 @@
       todoScope: "day",
       ruleType: "monthly",
       selectedWeekdays: new Set([1, 3, 5]),
+      collapsedCats: new Set(),
       selectedTag: "",
       histTagFilter: "",
       activeTab: "todos",
@@ -1311,8 +1321,9 @@
       }
       list.innerHTML = state.rules.map((r) => `
         <div class="glass-soft rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 ${r.active ? "" : "opacity-50"}">
-          <div class="flex items-center gap-2.5 min-w-0">
+          <div class="flex items-center gap-2 min-w-0">
             <span class="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/25 shrink-0">${esc(formatRuleBadge(r))}</span>
+            ${r.category ? `<span class="px-1.5 py-0.5 rounded text-[10px] bg-violet-500/15 text-violet-300 border border-violet-500/25 shrink-0">${esc(r.category)}</span>` : ""}
             <span class="text-sm text-zinc-100 truncate">${esc(r.title)}</span>
           </div>
           <div class="flex items-center gap-2 shrink-0">
@@ -1440,12 +1451,12 @@
         return;
       }
       const orderRank = (s) => (s === "pending" ? 0 : s === "done" ? 1 : 2);
-      const sorted = sourceList.slice().sort((a, b) => {
+      const sortTodos = (arr) => arr.slice().sort((a, b) => {
         if (orderRank(a.status) !== orderRank(b.status)) return orderRank(a.status) - orderRank(b.status);
         if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
         return 0;
       });
-      list.innerHTML = sorted.map((t) => {
+      const renderTodoCard = (t) => {
         const isDone = t.status === "done";
         const isSkipped = t.status === "skipped";
         const isPinned = Boolean(t.pinned);
@@ -1463,7 +1474,7 @@
           : "";
         const rowBorder = isPinned && !isDone && !isSkipped ? "border-amber-400/35 bg-amber-500/[0.04]" : (isSkipped ? "opacity-50" : "hover:border-white/15");
         return `
-          <div class="glass-soft ${rowBorder} rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 group transition">
+          <div class="glass-soft ${rowBorder} rounded-xl px-3 py-2 flex items-center justify-between gap-2 group transition">
             <button onclick="${isSkipped ? `skipTodo('${t.id}')` : (tCount > 1 ? `incrementTodo('${t.id}', 1)` : `toggleTodo('${t.id}')`)}" class="flex items-center gap-2.5 min-w-0 flex-1 text-left">
               <span class="w-5 h-5 rounded-lg border flex items-center justify-center shrink-0 transition ${isDone ? "bg-violet-600 border-violet-500 text-white" : (isSkipped ? "border-zinc-700 text-zinc-500" : "border-zinc-600 hover:border-violet-400")}">
                 ${isDone ? "✓" : (isSkipped ? "—" : "")}
@@ -1482,8 +1493,60 @@
             </div>
           </div>
         `;
-      }).join("");
+      };
+
+      const uncategorized = sortTodos(sourceList.filter((t) => !t.category));
+      const catNames = [];
+      const catGroups = {};
+      sourceList.forEach((t) => {
+        if (!t.category) return;
+        if (!catGroups[t.category]) {
+          catGroups[t.category] = [];
+          catNames.push(t.category);
+        }
+        catGroups[t.category].push(t);
+      });
+
+      const parts = [];
+      uncategorized.forEach((t) => parts.push(renderTodoCard(t)));
+      catNames.forEach((cat) => {
+        const items = sortTodos(catGroups[cat]);
+        const activeInCat = items.filter((t) => t.status !== "skipped");
+        const doneInCat = activeInCat.filter((t) => t.status === "done").length;
+        const hasPending = activeInCat.some((t) => t.status === "pending");
+        const isCollapsed = state.collapsedCats.has(cat);
+        parts.push(`
+          <div class="rounded-xl border border-violet-500/25 bg-violet-500/[0.04] p-2.5 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <button type="button" onclick="toggleCatGroup('${esc(cat)}')" class="flex items-center gap-2 text-left min-w-0 flex-1">
+                <span class="text-xs text-violet-300">${isCollapsed ? "▸" : "▾"}</span>
+                <span class="text-xs font-bold text-violet-200 truncate">${esc(cat)}</span>
+                <span class="text-[11px] font-mono text-zinc-400">${doneInCat}/${activeInCat.length}</span>
+              </button>
+              ${hasPending ? `<button type="button" onclick="completeCategoryGroup('${esc(cat)}')" class="px-2 py-0.5 rounded-lg bg-violet-600/30 hover:bg-violet-600/50 text-[10px] font-semibold text-violet-200 shrink-0">全部完成</button>` : `<span class="text-[10px] text-emerald-400 font-semibold">✓ 全完成</span>`}
+            </div>
+            ${isCollapsed ? "" : `<div class="space-y-1.5">${items.map(renderTodoCard).join("")}</div>`}
+          </div>
+        `);
+      });
+      list.innerHTML = parts.join("");
     }
+
+    window.toggleCatGroup = (cat) => {
+      if (state.collapsedCats.has(cat)) state.collapsedCats.delete(cat);
+      else state.collapsedCats.add(cat);
+      renderTodos();
+    };
+
+    window.completeCategoryGroup = async (cat) => {
+      const sourceList = state.todoScope === "week"
+        ? state.weekTodos
+        : (state.todoScope === "month" ? state.monthTodos : state.todos);
+      const pending = sourceList.filter((t) => t.category === cat && t.status === "pending");
+      for (const t of pending) {
+        await window.toggleTodo(t.id);
+      }
+    };
 
     function renderTagChips() {
       const wrap = document.getElementById("tagChips");
@@ -1881,6 +1944,7 @@
       document.getElementById("ruleOptRange").classList.toggle("hidden", state.ruleType !== "range");
       document.getElementById("ruleOptCount").classList.toggle("hidden", state.ruleType !== "week" && state.ruleType !== "month");
       document.getElementById("ruleOptProject").classList.toggle("hidden", state.ruleType !== "project");
+      document.getElementById("ruleCatRow").classList.toggle("hidden", state.ruleType === "project");
       const phMap = {
         monthly: "每月固定事項標題...",
         weekly: "每週固定事項標題...",
@@ -1921,10 +1985,17 @@
     syncRuleTypeUI();
     syncWeekdayChips();
 
+    window.setRuleCat = (cat) => {
+      const el = document.getElementById("ruleCategoryInput");
+      if (el) el.value = el.value.trim() === cat ? "" : cat;
+    };
+
     document.getElementById("addRuleForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const titleEl = document.getElementById("ruleTitleInput");
+      const catEl = document.getElementById("ruleCategoryInput");
       const title = titleEl.value.trim();
+      const category = catEl ? catEl.value.trim() : "";
       if (!title) return;
 
       if (state.ruleType === "week" || state.ruleType === "month") {
@@ -1936,11 +2007,11 @@
         state.todoScope = scope;
         const tempId = genId("tmp");
         const targetArr = scope === "week" ? state.weekTodos : state.monthTodos;
-        targetArr.push({ id: tempId, date: state.date, title, source: "manual", rule_id: "", status: "pending", pinned: false, scope, project_id: "", target_count, done_count: 0, parent_id: "" });
+        targetArr.push({ id: tempId, date: state.date, title, source: "manual", rule_id: "", status: "pending", pinned: false, scope, project_id: "", target_count, done_count: 0, parent_id: "", category });
         renderTodos();
         renderCalendar();
         try {
-          const res = await apiCall("addTodo", { title, scope, target_count });
+          const res = await apiCall("addTodo", { title, scope, target_count, category });
           if (res.todo) {
             const idx = targetArr.findIndex((t) => t.id === tempId);
             if (idx >= 0) targetArr[idx] = res.todo;
@@ -1968,7 +2039,7 @@
         return;
       }
 
-      const payload = { title, active: true, rule_type: state.ruleType };
+      const payload = { title, active: true, rule_type: state.ruleType, category };
       if (state.ruleType === "monthly") {
         payload.day_of_month = Math.min(31, Math.max(1, parseInt(document.getElementById("ruleDayInput").value || "1", 10)));
       } else if (state.ruleType === "weekly") {

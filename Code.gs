@@ -11,8 +11,8 @@
  */
 
 const SHEET_SCHEMAS = {
-  Monthly_Rules: ["id", "day_of_month", "title", "active", "created_at", "rule_type", "weekdays", "interval_days", "start_date", "end_date"],
-  Daily_Todos: ["id", "date", "title", "source", "rule_id", "status", "created_at", "done_at", "pinned", "scope", "project_id", "target_count", "done_count", "parent_id"],
+  Monthly_Rules: ["id", "day_of_month", "title", "active", "created_at", "rule_type", "weekdays", "interval_days", "start_date", "end_date", "category"],
+  Daily_Todos: ["id", "date", "title", "source", "rule_id", "status", "created_at", "done_at", "pinned", "scope", "project_id", "target_count", "done_count", "parent_id", "category"],
   Daily_Logs: ["id", "date", "title", "source", "todo_id", "tag", "created_at"],
   Projects: ["id", "title", "start_date", "end_date", "status", "created_at"],
 };
@@ -88,7 +88,7 @@ function doPost(e) {
       case "getToday":
         return jsonOut_(Object.assign({ ok: true }, getTodayData_(dateStr)));
       case "addTodo":
-        result = addTodo_(dateStr, body.title, body.scope, body.project_id, body.target_count, body.parent_id);
+        result = addTodo_(dateStr, body.title, body.scope, body.project_id, body.target_count, body.parent_id, body.category);
         break;
       case "updateTodo":
         result = updateTodo_(body.id, body.title, body.pinned);
@@ -271,6 +271,7 @@ function getTodayData_(dateStr) {
       interval_days: Number(r.interval_days || 1),
       start_date: String(r.start_date || ""),
       end_date: String(r.end_date || ""),
+      category: String(r.category || ""),
     };
   });
 
@@ -287,7 +288,7 @@ function getTodayData_(dateStr) {
   rules.forEach(function (rule) {
     if (isRuleTriggeredOnDate_(rule, dateStr) && !existingMonthlyRuleIds[rule.id]) {
       const newId = genId_("td");
-      sheets.Daily_Todos.appendRow([newId, dateStr, rule.title, "monthly", rule.id, "pending", nowIso, "", false]);
+      sheets.Daily_Todos.appendRow([newId, dateStr, rule.title, "monthly", rule.id, "pending", nowIso, "", false, "day", "", 1, 0, "", rule.category || ""]);
       todos.push({
         id: newId,
         date: dateStr,
@@ -298,6 +299,12 @@ function getTodayData_(dateStr) {
         created_at: nowIso,
         done_at: "",
         pinned: false,
+        scope: "day",
+        project_id: "",
+        target_count: 1,
+        done_count: 0,
+        parent_id: "",
+        category: rule.category || "",
       });
     }
   });
@@ -338,6 +345,7 @@ function getTodayData_(dateStr) {
       target_count: tCount,
       done_count: dCount,
       parent_id: String(t.parent_id || ""),
+      category: String(t.category || ""),
     };
     if (clean.status === "archived") return;
 
@@ -438,6 +446,7 @@ function prefetchRangeData_(centerDateStr, beforeDays, afterDays) {
       interval_days: Number(r.interval_days || 1),
       start_date: String(r.start_date || ""),
       end_date: String(r.end_date || ""),
+      category: String(r.category || ""),
     };
   });
   rules.sort(function (a, b) {
@@ -467,6 +476,7 @@ function prefetchRangeData_(centerDateStr, beforeDays, afterDays) {
       target_count: tCount,
       done_count: dCount,
       parent_id: String(t.parent_id || ""),
+      category: String(t.category || ""),
     };
   }).filter(function (t) { return t.status !== "archived"; });
 
@@ -550,6 +560,10 @@ function prefetchRangeData_(centerDateStr, beforeDays, afterDays) {
           pinned: false,
           scope: "day",
           project_id: "",
+          target_count: 1,
+          done_count: 0,
+          parent_id: "",
+          category: r.category || "",
         });
       }
     });
@@ -666,17 +680,18 @@ function computeStats_(allLogs, viewDateStr) {
   };
 }
 
-function addTodo_(dateStr, title, scope, projectId, targetCount, parentId) {
+function addTodo_(dateStr, title, scope, projectId, targetCount, parentId, category) {
   const cleanTitle = String(title || "").trim();
   if (!cleanTitle) throw new Error("Todo title cannot be empty");
   const cleanScope = String(scope || "day");
   const cleanProjId = String(projectId || "");
   const cleanTarget = Math.min(99, Math.max(1, Number(targetCount || 1)));
   const cleanParent = String(parentId || "");
+  const cleanCat = String(category || "").trim();
   const sheets = ensureSheets_();
   const id = genId_("td");
   const nowIso = new Date().toISOString();
-  sheets.Daily_Todos.appendRow([id, dateStr, cleanTitle, "manual", "", "pending", nowIso, "", false, cleanScope, cleanProjId, cleanTarget, 0, cleanParent]);
+  sheets.Daily_Todos.appendRow([id, dateStr, cleanTitle, "manual", "", "pending", nowIso, "", false, cleanScope, cleanProjId, cleanTarget, 0, cleanParent, cleanCat]);
   return {
     todo: {
       id: id,
@@ -693,6 +708,7 @@ function addTodo_(dateStr, title, scope, projectId, targetCount, parentId) {
       target_count: cleanTarget,
       done_count: 0,
       parent_id: cleanParent,
+      category: cleanCat,
     },
   };
 }
@@ -772,10 +788,12 @@ function toggleTodo_(todoId, logDateOverride) {
     });
     if (!alreadyLogged) {
       const logId = genId_("lg");
-      let tag = String(target.source) === "monthly" ? "每月例行" : "待辦完成";
-      if (scope === "week") tag = "本週目標";
-      else if (scope === "month") tag = "本月目標";
-      else if (scope === "project") tag = "計畫推進";
+      let tag = target.category ? String(target.category) : (String(target.source) === "monthly" ? "每月例行" : "待辦完成");
+      if (!target.category) {
+        if (scope === "week") tag = "本週目標";
+        else if (scope === "month") tag = "本月目標";
+        else if (scope === "project") tag = "計畫推進";
+      }
       sheets.Daily_Logs.appendRow([logId, logDate, String(target.title), "todo", String(target.id), tag, nowIso]);
     }
   } else {
@@ -818,10 +836,12 @@ function incrementTodo_(todoId, delta, logDateOverride) {
 
   const logs = readRows_(sheets.Daily_Logs, SHEET_SCHEMAS.Daily_Logs);
   if (nextCount > curCount) {
-    let tag = "待辦完成";
-    if (scope === "week") tag = "本週目標";
-    else if (scope === "month") tag = "本月目標";
-    else if (scope === "project") tag = "計畫推進";
+    let tag = target.category ? String(target.category) : "待辦完成";
+    if (!target.category) {
+      if (scope === "week") tag = "本週目標";
+      else if (scope === "month") tag = "本月目標";
+      else if (scope === "project") tag = "計畫推進";
+    }
     sheets.Daily_Logs.appendRow([
       genId_("lg"),
       logDate,
@@ -928,6 +948,7 @@ function saveMonthlyRule_(body) {
   const intervalDays = Math.max(1, Number(body.interval_days || 1));
   const startDate = String(body.start_date || "");
   const endDate = String(body.end_date || "");
+  const category = String(body.category || "").trim();
   const rules = readRows_(sheets.Monthly_Rules, SHEET_SCHEMAS.Monthly_Rules);
 
   if (body.id) {
@@ -941,6 +962,7 @@ function saveMonthlyRule_(body) {
     if (body.interval_days !== undefined) sheets.Monthly_Rules.getRange(existing._row, 8).setValue(intervalDays);
     if (body.start_date !== undefined) sheets.Monthly_Rules.getRange(existing._row, 9).setValue(startDate);
     if (body.end_date !== undefined) sheets.Monthly_Rules.getRange(existing._row, 10).setValue(endDate);
+    if (body.category !== undefined) sheets.Monthly_Rules.getRange(existing._row, 11).setValue(category);
     return {
       rule: {
         id: String(existing.id),
@@ -952,6 +974,7 @@ function saveMonthlyRule_(body) {
         interval_days: body.interval_days !== undefined ? intervalDays : Number(existing.interval_days || 1),
         start_date: body.start_date !== undefined ? startDate : String(existing.start_date || ""),
         end_date: body.end_date !== undefined ? endDate : String(existing.end_date || ""),
+        category: body.category !== undefined ? category : String(existing.category || ""),
       },
     };
   }
@@ -959,7 +982,7 @@ function saveMonthlyRule_(body) {
   if (!title) throw new Error("Rule title cannot be empty");
   const id = genId_("mr");
   const nowIso = new Date().toISOString();
-  sheets.Monthly_Rules.appendRow([id, day, title, active, nowIso, ruleType, weekdays, intervalDays, startDate, endDate]);
+  sheets.Monthly_Rules.appendRow([id, day, title, active, nowIso, ruleType, weekdays, intervalDays, startDate, endDate, category]);
   return {
     rule: {
       id: id,
@@ -972,6 +995,7 @@ function saveMonthlyRule_(body) {
       interval_days: intervalDays,
       start_date: startDate,
       end_date: endDate,
+      category: category,
     },
   };
 }
