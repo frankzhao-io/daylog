@@ -71,6 +71,7 @@
     body.light .text-emerald-300, body.light .text-emerald-200 { color: #047857; }
     body.light .text-rose-200, body.light .text-pink-200 { color: #be123c; }
     body.light .text-sky-200 { color: #0369a1; }
+    body.light .text-teal-200 { color: #0f766e; }
     body.light [class*="bg-black/"] { background-color: rgba(255, 255, 255, 0.92); color: #0f172a; border-color: rgba(15, 23, 42, 0.14); }
     body.light [class*="border-white/"] { border-color: rgba(15, 23, 42, 0.11); }
     body.light [class*="bg-white/5"] { background-color: rgba(15, 23, 42, 0.05); }
@@ -456,7 +457,7 @@
       "2027-01-01": { icon: "🎆", name: "元旦放假", ...HOL_OFF },
       "2027-01-02": { icon: "✨", name: "元旦連假", ...HOL_OFF },
       "2027-01-03": { icon: "✨", name: "元旦連假", ...HOL_OFF },
-      "2027-02-04": { icon: "🧧", name: "春節放假", ...HOL_CNY },
+      "2027-02-04": { icon: "🧧", name: "春節放假·立春", ...HOL_CNY },
       "2027-02-05": { icon: "🧧", name: "除夕圍爐", ...HOL_CNY },
       "2027-02-06": { icon: "🏮", name: "大年初一", ...HOL_CNY },
       "2027-02-07": { icon: "🏮", name: "大年初二", ...HOL_CNY },
@@ -488,6 +489,34 @@
       "2027-12-31": { icon: "🥂", name: "跨年·元旦補假", cell: "border-violet-400/55 bg-violet-500/[0.08]", badge: "bg-violet-500/20 text-violet-200 border-violet-400/40" },
     };
 
+    const HOL_TERM = { cell: "border-teal-400/35 bg-teal-500/[0.04]", badge: "bg-teal-500/15 text-teal-200 border-teal-400/30" };
+    const TAIWAN_SOLAR_AND_FOLK_2027 = {
+      "2027-01-05": { icon: "❄️", name: "小寒", ...HOL_TERM },
+      "2027-01-20": { icon: "🥶", name: "大寒", ...HOL_TERM },
+      "2027-02-19": { icon: "🌧️", name: "雨水", ...HOL_TERM },
+      "2027-02-20": { icon: "🏮", name: "元宵節", cell: "border-amber-400/50 bg-amber-500/[0.06]", badge: "bg-amber-500/20 text-amber-200 border-amber-400/35" },
+      "2027-03-06": { icon: "🐛", name: "驚蟄", ...HOL_TERM },
+      "2027-03-21": { icon: "🌱", name: "春分", ...HOL_TERM },
+      "2027-04-20": { icon: "🌾", name: "穀雨", ...HOL_TERM },
+      "2027-05-06": { icon: "☀️", name: "立夏", ...HOL_TERM },
+      "2027-05-21": { icon: "🌾", name: "小滿", ...HOL_TERM },
+      "2027-06-06": { icon: "🌾", name: "芒種", ...HOL_TERM },
+      "2027-06-21": { icon: "🌞", name: "夏至", ...HOL_TERM },
+      "2027-07-07": { icon: "🌤️", name: "小暑", ...HOL_TERM },
+      "2027-07-23": { icon: "🔥", name: "大暑", ...HOL_TERM },
+      "2027-08-08": { icon: "🌌", name: "七夕·父親節·立秋", cell: "border-pink-400/50 bg-pink-500/[0.06]", badge: "bg-pink-500/20 text-pink-200 border-pink-400/35" },
+      "2027-08-16": { icon: "🕯️", name: "中元節", ...HOL_TERM },
+      "2027-08-23": { icon: "🍂", name: "處暑", ...HOL_TERM },
+      "2027-09-07": { icon: "💧", name: "白露", ...HOL_TERM },
+      "2027-09-23": { icon: "🍁", name: "秋分", ...HOL_TERM },
+      "2027-10-08": { icon: "🌼", name: "重陽·寒露", cell: "border-amber-400/45 bg-amber-500/[0.05]", badge: "bg-amber-500/20 text-amber-200 border-amber-400/35" },
+      "2027-10-23": { icon: "❄️", name: "霜降", ...HOL_TERM },
+      "2027-11-07": { icon: "🧥", name: "立冬", ...HOL_TERM },
+      "2027-11-22": { icon: "🌨️", name: "小雪", ...HOL_TERM },
+      "2027-12-07": { icon: "❄️", name: "大雪", ...HOL_TERM },
+      "2027-12-22": { icon: "🥣", name: "冬至", cell: "border-amber-400/50 bg-amber-500/[0.06]", badge: "bg-amber-500/20 text-amber-200 border-amber-400/35" },
+    };
+
     function loadSpecialDates() {
       try { return JSON.parse(localStorage.getItem(LS_SPECIAL_KEY) || "{}") || {}; } catch { return {}; }
     }
@@ -502,7 +531,7 @@
           badge: "bg-amber-500/20 text-amber-200 border-amber-400/40",
         };
       }
-      return TAIWAN_HOLIDAYS_EXACT[dateStr] || BUILTIN_HOLIDAYS[String(dateStr).slice(5)] || null;
+      return TAIWAN_HOLIDAYS_EXACT[dateStr] || TAIWAN_SOLAR_AND_FOLK_2027[dateStr] || BUILTIN_HOLIDAYS[String(dateStr).slice(5)] || null;
     }
 
     const state = {
