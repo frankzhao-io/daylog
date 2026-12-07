@@ -11,7 +11,7 @@
  */
 
 const SHEET_SCHEMAS = {
-  Monthly_Rules: ["id", "day_of_month", "title", "active", "created_at"],
+  Monthly_Rules: ["id", "day_of_month", "title", "active", "created_at", "rule_type", "weekdays", "interval_days", "start_date", "end_date"],
   Daily_Todos: ["id", "date", "title", "source", "rule_id", "status", "created_at", "done_at", "pinned"],
   Daily_Logs: ["id", "date", "title", "source", "todo_id", "tag", "created_at"],
 };
@@ -146,15 +146,48 @@ function genId_(prefix) {
   return prefix + "_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6);
 }
 
-function isRuleTriggeredOnDate_(ruleDay, dateStr) {
+function parseDateLocal_(dateStr) {
+  const parts = String(dateStr).split("-").map(Number);
+  return new Date(parts[0], parts[1] - 1, parts[2]);
+}
+
+function diffDays_(startStr, endStr) {
+  const a = parseDateLocal_(startStr);
+  const b = parseDateLocal_(endStr);
+  return Math.round((b.getTime() - a.getTime()) / 86400000);
+}
+
+function isRuleTriggeredOnDate_(rule, dateStr) {
+  if (!rule.active) return false;
+  if (rule.start_date && dateStr < rule.start_date) return false;
+  if (rule.end_date && dateStr > rule.end_date) return false;
+
+  const rType = rule.rule_type || "monthly";
   const parts = dateStr.split("-").map(Number);
   const year = parts[0];
   const month = parts[1];
   const day = parts[2];
-  const daysInMonth = new Date(year, month, 0).getDate();
-  const rDay = Number(ruleDay);
-  if (rDay === day) return true;
-  if (rDay > daysInMonth && day === daysInMonth) return true;
+
+  if (rType === "monthly") {
+    const daysInMonth = new Date(year, month, 0).getDate();
+    const rDay = Number(rule.day_of_month || 1);
+    return rDay === day || (rDay > daysInMonth && day === daysInMonth);
+  }
+  if (rType === "weekly") {
+    const dow = new Date(year, month - 1, day).getDay();
+    const wds = String(rule.weekdays || "").split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+    return wds.indexOf(String(dow)) >= 0;
+  }
+  if (rType === "range") {
+    if (!rule.start_date || !rule.end_date) return false;
+    return dateStr >= rule.start_date && dateStr <= rule.end_date;
+  }
+  if (rType === "interval") {
+    const step = Math.max(1, Number(rule.interval_days || 1));
+    const anchor = rule.start_date || (rule.created_at ? String(rule.created_at).slice(0, 10) : dateStr);
+    const diff = diffDays_(anchor, dateStr);
+    return diff >= 0 && (diff % step === 0);
+  }
   return false;
 }
 
@@ -167,10 +200,15 @@ function getTodayData_(dateStr) {
   const rules = readRows_(sheets.Monthly_Rules, SHEET_SCHEMAS.Monthly_Rules).map(function (r) {
     return {
       id: String(r.id),
-      day_of_month: Number(r.day_of_month),
+      day_of_month: Number(r.day_of_month || 1),
       title: String(r.title),
       active: toBool_(r.active),
       created_at: String(r.created_at || ""),
+      rule_type: String(r.rule_type || "monthly"),
+      weekdays: String(r.weekdays || ""),
+      interval_days: Number(r.interval_days || 1),
+      start_date: String(r.start_date || ""),
+      end_date: String(r.end_date || ""),
     };
   });
 
@@ -182,11 +220,11 @@ function getTodayData_(dateStr) {
     }
   });
 
-  // Materialize due monthly rules for dateStr if not yet generated
+  // Materialize due recurring rules for dateStr if not yet generated
   let addedAny = false;
   const nowIso = new Date().toISOString();
   rules.forEach(function (rule) {
-    if (rule.active && isRuleTriggeredOnDate_(rule.day_of_month, dateStr) && !existingMonthlyRuleIds[rule.id]) {
+    if (isRuleTriggeredOnDate_(rule, dateStr) && !existingMonthlyRuleIds[rule.id]) {
       const newId = genId_("td");
       sheets.Daily_Todos.appendRow([newId, dateStr, rule.title, "monthly", rule.id, "pending", nowIso, "", false]);
       addedAny = true;
@@ -234,8 +272,12 @@ function getTodayData_(dateStr) {
 
   const logs = allLogs.filter(function (l) { return l.date === dateStr; });
   const stats = computeStats_(allLogs, dateStr);
+  const calendarDays = buildCalendarMonth_(dateStr, rules, todos, allLogs);
 
-  rules.sort(function (a, b) { return a.day_of_month - b.day_of_month; });
+  rules.sort(function (a, b) {
+    if (a.rule_type !== b.rule_type) return String(a.rule_type).localeCompare(String(b.rule_type));
+    return a.day_of_month - b.day_of_month;
+  });
 
   return {
     date: dateStr,
@@ -244,7 +286,52 @@ function getTodayData_(dateStr) {
     logs: logs,
     monthly_rules: rules,
     stats: stats,
+    calendar_days: calendarDays,
   };
+}
+
+function buildCalendarMonth_(viewDateStr, rules, allTodos, allLogs) {
+  const parts = viewDateStr.split("-").map(Number);
+  const y = parts[0];
+  const m = parts[1];
+  const monthPrefix = viewDateStr.slice(0, 7);
+  const daysInMonth = new Date(y, m, 0).getDate();
+
+  const todoMap = {};
+  allTodos.forEach(function (t) {
+    const d = String(t.date || "");
+    if (d.slice(0, 7) === monthPrefix && String(t.status) !== "archived") {
+      if (!todoMap[d]) todoMap[d] = { total: 0, done: 0 };
+      todoMap[d].total += 1;
+      if (String(t.status) === "done") todoMap[d].done += 1;
+    }
+  });
+
+  const logMap = {};
+  allLogs.forEach(function (l) {
+    const d = String(l.date || "");
+    if (d.slice(0, 7) === monthPrefix) {
+      logMap[d] = (logMap[d] || 0) + 1;
+    }
+  });
+
+  const out = [];
+  for (let d = 1; d <= daysInMonth; d++) {
+    const ds = y + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+    const dueTitles = [];
+    rules.forEach(function (r) {
+      if (isRuleTriggeredOnDate_(r, ds)) dueTitles.push(r.title);
+    });
+    const td = todoMap[ds] || { total: 0, done: 0 };
+    out.push({
+      date: ds,
+      due_rules: dueTitles,
+      todos_total: td.total,
+      todos_done: td.done,
+      logs_count: logMap[ds] || 0,
+    });
+  }
+  return out;
 }
 
 function computeStats_(allLogs, viewDateStr) {
@@ -418,6 +505,11 @@ function saveMonthlyRule_(body) {
   const day = Math.min(31, Math.max(1, Number(body.day_of_month || 1)));
   const title = String(body.title || "").trim();
   const active = body.active === undefined ? true : toBool_(body.active);
+  const ruleType = String(body.rule_type || "monthly");
+  const weekdays = String(body.weekdays || "");
+  const intervalDays = Math.max(1, Number(body.interval_days || 1));
+  const startDate = String(body.start_date || "");
+  const endDate = String(body.end_date || "");
   const rules = readRows_(sheets.Monthly_Rules, SHEET_SCHEMAS.Monthly_Rules);
 
   if (body.id) {
@@ -426,12 +518,22 @@ function saveMonthlyRule_(body) {
     if (body.day_of_month !== undefined) sheets.Monthly_Rules.getRange(existing._row, 2).setValue(day);
     if (title) sheets.Monthly_Rules.getRange(existing._row, 3).setValue(title);
     if (body.active !== undefined) sheets.Monthly_Rules.getRange(existing._row, 4).setValue(active);
+    if (body.rule_type !== undefined) sheets.Monthly_Rules.getRange(existing._row, 6).setValue(ruleType);
+    if (body.weekdays !== undefined) sheets.Monthly_Rules.getRange(existing._row, 7).setValue(weekdays);
+    if (body.interval_days !== undefined) sheets.Monthly_Rules.getRange(existing._row, 8).setValue(intervalDays);
+    if (body.start_date !== undefined) sheets.Monthly_Rules.getRange(existing._row, 9).setValue(startDate);
+    if (body.end_date !== undefined) sheets.Monthly_Rules.getRange(existing._row, 10).setValue(endDate);
     return {
       rule: {
         id: String(existing.id),
         day_of_month: body.day_of_month !== undefined ? day : Number(existing.day_of_month),
         title: title || String(existing.title),
         active: body.active !== undefined ? active : toBool_(existing.active),
+        rule_type: body.rule_type !== undefined ? ruleType : String(existing.rule_type || "monthly"),
+        weekdays: body.weekdays !== undefined ? weekdays : String(existing.weekdays || ""),
+        interval_days: body.interval_days !== undefined ? intervalDays : Number(existing.interval_days || 1),
+        start_date: body.start_date !== undefined ? startDate : String(existing.start_date || ""),
+        end_date: body.end_date !== undefined ? endDate : String(existing.end_date || ""),
       },
     };
   }
@@ -439,7 +541,7 @@ function saveMonthlyRule_(body) {
   if (!title) throw new Error("Rule title cannot be empty");
   const id = genId_("mr");
   const nowIso = new Date().toISOString();
-  sheets.Monthly_Rules.appendRow([id, day, title, active, nowIso]);
+  sheets.Monthly_Rules.appendRow([id, day, title, active, nowIso, ruleType, weekdays, intervalDays, startDate, endDate]);
   return {
     rule: {
       id: id,
@@ -447,6 +549,11 @@ function saveMonthlyRule_(body) {
       title: title,
       active: active,
       created_at: nowIso,
+      rule_type: ruleType,
+      weekdays: weekdays,
+      interval_days: intervalDays,
+      start_date: startDate,
+      end_date: endDate,
     },
   };
 }

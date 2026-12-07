@@ -76,6 +76,7 @@
 
       <!-- Actions -->
       <div class="flex items-center gap-2">
+        <button id="calendarViewBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-200 transition">📅 行事曆</button>
         <button id="refreshBtn" class="px-3 py-1.5 rounded-xl text-xs font-medium glass-soft hover:bg-white/10 text-zinc-200 transition">↻ 重新整理</button>
         <button id="exportBtn" class="px-3 py-1.5 rounded-xl text-xs font-medium glass-soft hover:bg-white/10 text-zinc-200 transition">↓ 匯出 JSON</button>
         <button id="settingsBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white shadow-lg shadow-violet-600/25 transition">⚙ 設定連線</button>
@@ -124,38 +125,96 @@
       </div>
     </section>
 
+    <!-- Calendar View (Toggleable) -->
+    <section id="calendarWorkspace" class="hidden glass rounded-2xl p-4 sm:p-5 mb-5">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div>
+          <h2 id="calMonthTitle" class="text-base font-bold text-white">2026 年 12 月 行事曆</h2>
+          <p class="text-[11px] text-zinc-400">顯示每月／每週／週期／區間排程與當日完成進度，點擊任一天可切換檢視</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="calPrevMonthBtn" class="px-3 py-1.5 rounded-xl text-xs font-medium glass-soft hover:bg-white/10 text-zinc-200">◀ 上個月</button>
+          <button id="calNextMonthBtn" class="px-3 py-1.5 rounded-xl text-xs font-medium glass-soft hover:bg-white/10 text-zinc-200">下個月 ▶</button>
+          <button id="calBackDailyBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white">回到三欄檢視</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-7 gap-1.5 text-center text-[11px] font-semibold text-zinc-400 mb-2">
+        <div class="text-amber-300/80">日</div><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div class="text-amber-300/80">六</div>
+      </div>
+      <div id="calendarGrid" class="grid grid-cols-7 gap-1.5"></div>
+    </section>
+
     <!-- Mobile Tab Switcher -->
-    <div class="grid grid-cols-3 gap-2 mb-4 lg:hidden">
-      <button data-tab="monthly" class="mob-tab py-2 rounded-xl text-xs font-semibold glass-soft text-zinc-400">每月固定</button>
+    <div id="mobileTabBar" class="grid grid-cols-3 gap-2 mb-4 lg:hidden">
+      <button data-tab="monthly" class="mob-tab py-2 rounded-xl text-xs font-semibold glass-soft text-zinc-400">週期規則</button>
       <button data-tab="todos" class="mob-tab py-2 rounded-xl text-xs font-semibold bg-violet-600/25 border border-violet-500/40 text-violet-200">今日待辦</button>
       <button data-tab="logs" class="mob-tab py-2 rounded-xl text-xs font-semibold glass-soft text-zinc-400">今日完成</button>
     </div>
 
     <!-- Main 3-Column Grid -->
-    <main class="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+    <main id="dailyWorkspace" class="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
 
-      <!-- Column 1: Monthly Rules -->
+      <!-- Column 1: Recurring Rules (Monthly / Weekly / Interval / Range) -->
       <section id="col-monthly" class="hidden lg:block glass rounded-2xl p-4 sm:p-5">
         <div class="flex items-center justify-between mb-3">
           <div>
             <h2 class="text-sm font-bold text-white flex items-center gap-2">
               <span class="w-2 h-2 rounded-full bg-amber-400"></span>
-              每月固定清單
+              固定／週期規則
             </h2>
-            <p class="text-[11px] text-zinc-400 mt-0.5">小月無 31 號時，自動於月底最後一天觸發</p>
+            <p class="text-[11px] text-zinc-400 mt-0.5">支援每月、每週、每 N 天、指定區間每日</p>
           </div>
           <span id="rulesCount" class="text-xs font-mono text-zinc-400">0</span>
         </div>
 
-        <form id="addRuleForm" class="flex gap-2 mb-4">
-          <input id="ruleDayInput" type="number" min="1" max="31" value="1" title="每月幾號"
-            class="w-16 rounded-xl bg-black/30 border border-white/10 px-2.5 py-2 text-sm text-center text-amber-300 font-semibold focus:outline-none focus:border-amber-400" />
-          <input id="ruleTitleInput" type="text" placeholder="每月幾號要做什麼..."
-            class="flex-1 min-w-0 rounded-xl bg-black/30 border border-white/10 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-violet-400" />
-          <button type="submit" class="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-300 text-xs font-semibold transition shrink-0">新增</button>
+        <!-- Rule Type Tabs -->
+        <div class="grid grid-cols-4 gap-1 bg-black/30 border border-white/10 rounded-xl p-1 mb-3 text-[11px] font-semibold">
+          <button type="button" data-rtype="monthly" class="rtype-btn py-1.5 rounded-lg bg-amber-500/25 text-amber-200">每月</button>
+          <button type="button" data-rtype="weekly" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">每週</button>
+          <button type="button" data-rtype="interval" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">每N天</button>
+          <button type="button" data-rtype="range" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">區間每日</button>
+        </div>
+
+        <form id="addRuleForm" class="space-y-2.5 mb-4">
+          <div id="ruleOptMonthly" class="flex items-center gap-2 text-xs text-zinc-300">
+            <span>每月</span>
+            <input id="ruleDayInput" type="number" min="1" max="31" value="1"
+              class="w-16 rounded-xl bg-black/30 border border-white/10 px-2 py-1.5 text-sm text-center text-amber-300 font-semibold focus:outline-none focus:border-amber-400" />
+            <span>號（小月自動月底）</span>
+          </div>
+
+          <div id="ruleOptWeekly" class="hidden flex flex-wrap gap-1.5">
+            <button type="button" data-wd="1" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">一</button>
+            <button type="button" data-wd="2" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">二</button>
+            <button type="button" data-wd="3" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">三</button>
+            <button type="button" data-wd="4" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">四</button>
+            <button type="button" data-wd="5" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">五</button>
+            <button type="button" data-wd="6" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">六</button>
+            <button type="button" data-wd="0" class="wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300">日</button>
+          </div>
+
+          <div id="ruleOptInterval" class="hidden flex flex-wrap items-center gap-2 text-xs text-zinc-300">
+            <span>每</span>
+            <input id="ruleIntervalInput" type="number" min="1" max="365" value="2"
+              class="w-16 rounded-xl bg-black/30 border border-white/10 px-2 py-1.5 text-sm text-center text-amber-300 font-semibold focus:outline-none" />
+            <span>天，從</span>
+            <input id="ruleIntervalStart" type="date" class="rounded-xl bg-black/30 border border-white/10 px-2 py-1 text-xs text-white [color-scheme:dark]" />
+          </div>
+
+          <div id="ruleOptRange" class="hidden flex flex-wrap items-center gap-1.5 text-xs text-zinc-300">
+            <input id="ruleRangeStart" type="date" class="flex-1 min-w-[120px] rounded-xl bg-black/30 border border-white/10 px-2 py-1.5 text-xs text-white [color-scheme:dark]" />
+            <span>～</span>
+            <input id="ruleRangeEnd" type="date" class="flex-1 min-w-[120px] rounded-xl bg-black/30 border border-white/10 px-2 py-1.5 text-xs text-white [color-scheme:dark]" />
+          </div>
+
+          <div class="flex gap-2">
+            <input id="ruleTitleInput" type="text" placeholder="固定事項標題..."
+              class="flex-1 min-w-0 rounded-xl bg-black/30 border border-white/10 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-violet-400" />
+            <button type="submit" class="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-300 text-xs font-semibold transition shrink-0">新增</button>
+          </div>
         </form>
 
-        <div id="rulesList" class="space-y-2 max-h-[56vh] overflow-y-auto pr-1"></div>
+        <div id="rulesList" class="space-y-2 max-h-[50vh] overflow-y-auto pr-1"></div>
       </section>
 
       <!-- Column 2: Daily Todos -->
@@ -259,6 +318,9 @@
 
     const state = {
       date: formatLocalDate(new Date()),
+      view: "daily",
+      ruleType: "monthly",
+      selectedWeekdays: new Set([1, 3, 5]),
       selectedTag: "",
       activeTab: "todos",
       tags: loadTags(),
@@ -266,6 +328,7 @@
       carryOver: [],
       logs: [],
       rules: [],
+      calendarDays: [],
       stats: { streak: 0, week_done: 0, month_done: 0, month_heatmap: {} },
       config: loadConfig(),
     };
@@ -345,10 +408,59 @@
       localStorage.setItem(LS_DEMO_KEY, JSON.stringify(db));
     }
 
-    function isRuleDue(ruleDay, dateStr) {
+    function diffDays(startStr, endStr) {
+      const [y1, m1, d1] = startStr.split("-").map(Number);
+      const [y2, m2, d2] = endStr.split("-").map(Number);
+      return Math.round((new Date(y2, m2 - 1, d2) - new Date(y1, m1 - 1, d1)) / 86400000);
+    }
+
+    function isRuleDue(rule, dateStr) {
+      if (!rule.active) return false;
+      if (rule.start_date && dateStr < rule.start_date) return false;
+      if (rule.end_date && dateStr > rule.end_date) return false;
+      const rType = rule.rule_type || "monthly";
       const [y, m, d] = dateStr.split("-").map(Number);
+      if (rType === "monthly") {
+        const dim = new Date(y, m, 0).getDate();
+        const rDay = Number(rule.day_of_month || 1);
+        return rDay === d || (rDay > dim && d === dim);
+      }
+      if (rType === "weekly") {
+        const dow = new Date(y, m - 1, d).getDay();
+        const wds = String(rule.weekdays || "").split(",").map((x) => x.trim()).filter(Boolean);
+        return wds.includes(String(dow));
+      }
+      if (rType === "range") {
+        return Boolean(rule.start_date && rule.end_date && dateStr >= rule.start_date && dateStr <= rule.end_date);
+      }
+      if (rType === "interval") {
+        const step = Math.max(1, Number(rule.interval_days || 1));
+        const anchor = rule.start_date || dateStr;
+        const diff = diffDays(anchor, dateStr);
+        return diff >= 0 && (diff % step === 0);
+      }
+      return false;
+    }
+
+    function buildDemoCalendarMonth(viewDateStr, rules, allTodos, allLogs) {
+      const [y, m] = viewDateStr.split("-").map(Number);
+      const prefix = viewDateStr.slice(0, 7);
       const dim = new Date(y, m, 0).getDate();
-      return Number(ruleDay) === d || (Number(ruleDay) > dim && d === dim);
+      const out = [];
+      for (let d = 1; d <= dim; d++) {
+        const ds = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+        const due = rules.filter((r) => isRuleDue(r, ds)).map((r) => r.title);
+        const dayTodos = allTodos.filter((t) => t.date === ds && t.status !== "archived");
+        const dayLogs = allLogs.filter((l) => l.date === ds);
+        out.push({
+          date: ds,
+          due_rules: due,
+          todos_total: dayTodos.length,
+          todos_done: dayTodos.filter((t) => t.status === "done").length,
+          logs_count: dayLogs.length,
+        });
+      }
+      return out;
     }
 
     function computeDemoStats(allLogs, viewDateStr) {
@@ -383,7 +495,7 @@
 
       if (action === "getToday") {
         db.rules.forEach((r) => {
-          if (r.active && isRuleDue(r.day_of_month, dateStr)) {
+          if (isRuleDue(r, dateStr)) {
             const exists = db.todos.some((t) => t.date === dateStr && t.source === "monthly" && t.rule_id === r.id);
             if (!exists) {
               db.todos.push({ id: genId("td"), date: dateStr, title: r.title, source: "monthly", rule_id: r.id, status: "pending", done_at: "", pinned: false });
@@ -398,8 +510,9 @@
           todos: db.todos.filter((t) => t.date === dateStr && t.status !== "archived"),
           carry_over_todos: db.todos.filter((t) => t.status === "pending" && t.date < dateStr && t.date >= minCarry),
           logs: db.logs.filter((l) => l.date === dateStr),
-          monthly_rules: db.rules.slice().sort((a, b) => a.day_of_month - b.day_of_month),
+          monthly_rules: db.rules.slice(),
           stats: computeDemoStats(db.logs, dateStr),
+          calendar_days: buildDemoCalendarMonth(dateStr, db.rules, db.todos, db.logs),
         };
       }
       if (action === "addTodo") {
@@ -472,9 +585,24 @@
             if (payload.active !== undefined) r.active = Boolean(payload.active);
             if (payload.title) r.title = payload.title;
             if (payload.day_of_month) r.day_of_month = Number(payload.day_of_month);
+            if (payload.rule_type) r.rule_type = payload.rule_type;
+            if (payload.weekdays !== undefined) r.weekdays = payload.weekdays;
+            if (payload.interval_days) r.interval_days = Number(payload.interval_days);
+            if (payload.start_date !== undefined) r.start_date = payload.start_date;
+            if (payload.end_date !== undefined) r.end_date = payload.end_date;
           }
         } else {
-          db.rules.push({ id: genId("mr"), day_of_month: Number(payload.day_of_month), title: payload.title, active: true });
+          db.rules.push({
+            id: genId("mr"),
+            day_of_month: Number(payload.day_of_month || 1),
+            title: payload.title,
+            active: true,
+            rule_type: payload.rule_type || "monthly",
+            weekdays: payload.weekdays || "",
+            interval_days: Number(payload.interval_days || 1),
+            start_date: payload.start_date || "",
+            end_date: payload.end_date || "",
+          });
         }
         saveDemoDb(db);
         return { ok: true };
@@ -531,6 +659,7 @@
         state.carryOver = data.carry_over_todos || [];
         state.logs = data.logs || [];
         state.rules = data.monthly_rules || [];
+        state.calendarDays = data.calendar_days || [];
         state.stats = data.stats || { streak: 0, week_done: 0, month_done: 0, month_heatmap: {} };
         renderAll();
       } catch (err) {
@@ -555,12 +684,67 @@
 
     function renderAll() {
       renderStatsAndHeatmap();
+      renderCalendar();
       renderRules();
       renderCarryOver();
       renderTodos();
       renderLogs();
       renderTagChips();
     }
+
+    function renderCalendar() {
+      const [y, m] = state.date.split("-").map(Number);
+      document.getElementById("calMonthTitle").textContent = `${y} 年 ${m} 月 行事曆`;
+      const firstDow = new Date(y, m - 1, 1).getDay();
+      const todayStr = formatLocalDate(new Date());
+      const days = state.calendarDays && state.calendarDays.length
+        ? state.calendarDays
+        : buildDemoCalendarMonth(state.date, state.rules, state.todos, state.logs);
+
+      const cells = [];
+      for (let i = 0; i < firstDow; i++) {
+        cells.push(`<div class="min-h-[86px] rounded-xl bg-white/[0.015] border border-white/[0.04]"></div>`);
+      }
+      days.forEach((info) => {
+        const dayNum = Number(info.date.slice(8, 10));
+        const isToday = info.date === todayStr;
+        const isSelected = info.date === state.date;
+        const ring = isSelected ? "border-violet-400 ring-1 ring-violet-400/70 bg-violet-500/[0.08]" : "border-white/10 bg-white/[0.03] hover:bg-white/[0.06]";
+        const dueHtml = (info.due_rules || []).slice(0, 2).map((t) =>
+          `<div class="text-[10px] truncate px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-200 border border-amber-500/20">${esc(t)}</div>`
+        ).join("") + ((info.due_rules || []).length > 2 ? `<div class="text-[10px] text-zinc-400 px-1">+${info.due_rules.length - 2} 項</div>` : "");
+        const statHtml = (info.todos_total > 0 || info.logs_count > 0)
+          ? `<div class="mt-auto pt-1 flex items-center justify-between text-[10px] font-mono">
+               <span class="text-violet-300">${info.todos_done}/${info.todos_total}</span>
+               <span class="text-emerald-300">● ${info.logs_count}</span>
+             </div>`
+          : "";
+        cells.push(`
+          <button type="button" onclick="openCalendarDay('${info.date}')" class="min-h-[88px] rounded-xl border p-1.5 flex flex-col gap-1 text-left transition ${ring}">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold ${isToday ? "px-1.5 py-0.5 rounded-md bg-violet-600 text-white" : "text-zinc-200"}">${dayNum}</span>
+            </div>
+            ${dueHtml}
+            ${statHtml}
+          </button>
+        `);
+      });
+      document.getElementById("calendarGrid").innerHTML = cells.join("");
+    }
+
+    function setViewMode(mode) {
+      state.view = mode;
+      const isCal = mode === "calendar";
+      document.getElementById("calendarWorkspace").classList.toggle("hidden", !isCal);
+      document.getElementById("dailyWorkspace").classList.toggle("hidden", isCal);
+      document.getElementById("mobileTabBar").classList.toggle("hidden", isCal);
+      document.getElementById("calendarViewBtn").textContent = isCal ? "📋 回到三欄" : "📅 行事曆";
+    }
+
+    window.openCalendarDay = async (ds) => {
+      setViewMode("daily");
+      await loadDay(ds);
+    };
 
     function renderStatsAndHeatmap() {
       const st = state.stats || {};
@@ -589,17 +773,35 @@
     }
     window.loadDay = loadDay;
 
+    function formatRuleBadge(r) {
+      const t = r.rule_type || "monthly";
+      if (t === "weekly") {
+        const names = { "0": "日", "1": "一", "2": "二", "3": "三", "4": "四", "5": "五", "6": "六" };
+        const wds = String(r.weekdays || "").split(",").filter(Boolean).map((d) => names[d] || d).join(",");
+        return `每週 ${wds || "—"}`;
+      }
+      if (t === "interval") {
+        return Number(r.interval_days || 1) === 1 ? "每日固定" : `每 ${r.interval_days} 天`;
+      }
+      if (t === "range") {
+        const s = (r.start_date || "").slice(5).replace("-", "/");
+        const e = (r.end_date || "").slice(5).replace("-", "/");
+        return `${s}~${e} 每日`;
+      }
+      return `每月 ${r.day_of_month} 號`;
+    }
+
     function renderRules() {
       const list = document.getElementById("rulesList");
       document.getElementById("rulesCount").textContent = `${state.rules.length} 條`;
       if (!state.rules.length) {
-        list.innerHTML = `<div class="text-xs text-zinc-500 py-6 text-center">尚無每月規則，在上方新增每月固定提醒</div>`;
+        list.innerHTML = `<div class="text-xs text-zinc-500 py-6 text-center">尚無規則，在上方選擇週期並新增提醒</div>`;
         return;
       }
       list.innerHTML = state.rules.map((r) => `
         <div class="glass-soft rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 ${r.active ? "" : "opacity-50"}">
           <div class="flex items-center gap-2.5 min-w-0">
-            <span class="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/25 shrink-0">每月 ${r.day_of_month} 號</span>
+            <span class="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/25 shrink-0">${esc(formatRuleBadge(r))}</span>
             <span class="text-sm text-zinc-100 truncate">${esc(r.title)}</span>
           </div>
           <div class="flex items-center gap-2 shrink-0">
@@ -895,20 +1097,91 @@
       }
     });
 
+    // Rule Type Switcher & Weekday Chips
+    function syncRuleTypeUI() {
+      document.querySelectorAll(".rtype-btn").forEach((b) => {
+        const active = b.dataset.rtype === state.ruleType;
+        b.className = active
+          ? "rtype-btn py-1.5 rounded-lg bg-amber-500/25 text-amber-200"
+          : "rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white";
+      });
+      document.getElementById("ruleOptMonthly").classList.toggle("hidden", state.ruleType !== "monthly");
+      document.getElementById("ruleOptWeekly").classList.toggle("hidden", state.ruleType !== "weekly");
+      document.getElementById("ruleOptInterval").classList.toggle("hidden", state.ruleType !== "interval");
+      document.getElementById("ruleOptRange").classList.toggle("hidden", state.ruleType !== "range");
+    }
+
+    function syncWeekdayChips() {
+      document.querySelectorAll(".wd-btn").forEach((b) => {
+        const wd = Number(b.dataset.wd);
+        const on = state.selectedWeekdays.has(wd);
+        b.className = on
+          ? "wd-btn px-2.5 py-1 rounded-lg text-xs border border-amber-400/50 bg-amber-500/25 text-amber-200 font-semibold"
+          : "wd-btn px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-white/5 text-zinc-300";
+      });
+    }
+
+    document.querySelectorAll(".rtype-btn").forEach((b) => b.addEventListener("click", () => {
+      state.ruleType = b.dataset.rtype;
+      syncRuleTypeUI();
+    }));
+    document.querySelectorAll(".wd-btn").forEach((b) => b.addEventListener("click", () => {
+      const wd = Number(b.dataset.wd);
+      if (state.selectedWeekdays.has(wd)) state.selectedWeekdays.delete(wd);
+      else state.selectedWeekdays.add(wd);
+      syncWeekdayChips();
+    }));
+    document.getElementById("ruleIntervalStart").value = state.date;
+    document.getElementById("ruleRangeStart").value = state.date;
+    document.getElementById("ruleRangeEnd").value = shiftDate(state.date, 7);
+    syncRuleTypeUI();
+    syncWeekdayChips();
+
     document.getElementById("addRuleForm").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const dayEl = document.getElementById("ruleDayInput");
       const titleEl = document.getElementById("ruleTitleInput");
-      const day = Math.min(31, Math.max(1, parseInt(dayEl.value || "1", 10)));
       const title = titleEl.value.trim();
       if (!title) return;
+
+      const payload = { title, active: true, rule_type: state.ruleType };
+      if (state.ruleType === "monthly") {
+        payload.day_of_month = Math.min(31, Math.max(1, parseInt(document.getElementById("ruleDayInput").value || "1", 10)));
+      } else if (state.ruleType === "weekly") {
+        const wds = Array.from(state.selectedWeekdays).sort((a, b) => a - b);
+        if (!wds.length) { showToast("請至少勾選一天星期幾", true); return; }
+        payload.weekdays = wds.join(",");
+      } else if (state.ruleType === "interval") {
+        payload.interval_days = Math.max(1, parseInt(document.getElementById("ruleIntervalInput").value || "1", 10));
+        payload.start_date = document.getElementById("ruleIntervalStart").value || state.date;
+      } else if (state.ruleType === "range") {
+        const s = document.getElementById("ruleRangeStart").value;
+        const en = document.getElementById("ruleRangeEnd").value;
+        if (!s || !en || en < s) { showToast("請填寫有效的起訖日期區間", true); return; }
+        payload.start_date = s;
+        payload.end_date = en;
+      }
+
       titleEl.value = "";
       try {
-        await apiCall("saveMonthlyRule", { day_of_month: day, title, active: true });
+        await apiCall("saveMonthlyRule", payload);
         await loadDay();
       } catch (err) {
         showToast("新增規則失敗：" + err.message, true);
       }
+    });
+
+    // Calendar View Buttons
+    document.getElementById("calendarViewBtn").addEventListener("click", () => {
+      setViewMode(state.view === "calendar" ? "daily" : "calendar");
+    });
+    document.getElementById("calBackDailyBtn").addEventListener("click", () => setViewMode("daily"));
+    document.getElementById("calPrevMonthBtn").addEventListener("click", () => {
+      const [y, m] = state.date.split("-").map(Number);
+      loadDay(formatLocalDate(new Date(y, m - 2, 1)));
+    });
+    document.getElementById("calNextMonthBtn").addEventListener("click", () => {
+      const [y, m] = state.date.split("-").map(Number);
+      loadDay(formatLocalDate(new Date(y, m, 1)));
     });
 
     async function handleCarryOver(mode) {
