@@ -1765,6 +1765,15 @@
       }
     }
 
+    function syncCurrentCalDay() {
+      const calDay = (state.calendarDays || []).find((c) => c.date === state.date);
+      if (!calDay) return;
+      const activeTodos = state.todos.filter((x) => x.status !== "skipped");
+      calDay.todos_total = activeTodos.length;
+      calDay.todos_done = activeTodos.filter((x) => x.status === "done").length;
+      calDay.logs_count = state.logs.length;
+    }
+
     window.toggleTodo = async (id, el) => {
       const { todo: t, project: p } = findTodoAnywhere(id);
       if (!t) return;
@@ -1793,6 +1802,7 @@
         state.justCompletedId = "";
         state.logs = state.logs.filter((l) => l.todo_id !== id);
       }
+      syncCurrentCalDay();
       renderTodos();
       renderLogs();
       renderStatsAndHeatmap();
@@ -1922,6 +1932,7 @@
           if (state.logs[i].todo_id === id) { state.logs.splice(i, 1); break; }
         }
       }
+      syncCurrentCalDay();
       renderTodos();
       renderLogs();
       renderStatsAndHeatmap();
@@ -2005,8 +2016,10 @@
 
     window.removeLog = async (id) => {
       state.logs = state.logs.filter((l) => l.id !== id);
+      syncCurrentCalDay();
       renderLogs();
       renderStatsAndHeatmap();
+      renderCalendar();
       try {
         await apiCall("deleteLog", { id });
       } catch (err) {
@@ -2078,8 +2091,10 @@
 
       const tempId = genId("tmp");
       state.logs.push({ id: tempId, date: state.date, title, source: "manual", todo_id: "", tag });
+      syncCurrentCalDay();
       renderLogs();
       renderStatsAndHeatmap();
+      renderCalendar();
       try {
         const res = await apiCall("addLog", { title, tag });
         if (res.log) {
