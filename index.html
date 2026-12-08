@@ -167,6 +167,7 @@
             <div id="specialDayName" class="text-xs font-bold leading-tight mt-0.5">聖誕節</div>
           </div>
         </div>
+        <div id="dayEventsBar" class="hidden flex flex-wrap items-center gap-1.5"></div>
         <div class="px-3 py-1.5 rounded-xl glass-soft flex items-center gap-2">
           <span class="text-sm">🔥</span>
           <div>
@@ -303,10 +304,11 @@
             <button type="button" data-rtype="interval" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">每N天</button>
             <button type="button" data-rtype="range" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">區間每日</button>
           </div>
-          <div class="grid grid-cols-3 gap-1 bg-black/30 border border-white/10 rounded-xl p-1 text-[11px] font-semibold">
-            <button type="button" data-rtype="week" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">⚡ 本週目標</button>
-            <button type="button" data-rtype="month" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">🌙 本月目標</button>
-            <button type="button" data-rtype="project" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">🚀 新建計畫</button>
+          <div class="grid grid-cols-4 gap-1 bg-black/30 border border-white/10 rounded-xl p-1 text-[11px] font-semibold">
+            <button type="button" data-rtype="week" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">⚡ 本週</button>
+            <button type="button" data-rtype="month" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">🌙 本月</button>
+            <button type="button" data-rtype="project" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">🚀 計畫</button>
+            <button type="button" data-rtype="event" class="rtype-btn py-1.5 rounded-lg text-zinc-400 hover:text-white">📌 活動</button>
           </div>
         </div>
 
@@ -364,6 +366,22 @@
             <input id="projStartInput" type="date" class="flex-1 min-w-[115px] rounded-xl bg-black/30 border border-white/10 px-2 py-1.5 text-xs text-white [color-scheme:dark]" />
             <span>迄</span>
             <input id="projEndInput" type="date" class="flex-1 min-w-[115px] rounded-xl bg-black/30 border border-white/10 px-2 py-1.5 text-xs text-white [color-scheme:dark]" />
+          </div>
+
+          <div id="ruleOptEvent" class="hidden space-y-2 text-xs text-zinc-300">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <input id="eventDateInput" type="date" class="flex-1 min-w-[125px] rounded-xl bg-black/30 border border-white/10 px-2 py-1.5 text-xs text-white [color-scheme:dark]" />
+              <input id="eventTimeInput" type="time" class="w-28 rounded-xl bg-black/30 border border-white/10 px-2 py-1.5 text-xs text-white [color-scheme:dark]" title="時間（選填）" />
+              <input id="eventIconInput" type="text" value="📌" maxlength="4" class="w-12 rounded-xl bg-black/30 border border-white/10 px-2 py-1.5 text-center text-sm text-white" title="圖示 Emoji" />
+            </div>
+            <div class="flex flex-wrap gap-1 text-[11px]">
+              <button type="button" onclick="setEvIcon('📌')" class="px-2 py-0.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10">📌</button>
+              <button type="button" onclick="setEvIcon('🍽️')" class="px-2 py-0.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10">🍽️ 聚餐</button>
+              <button type="button" onclick="setEvIcon('🏥')" class="px-2 py-0.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10">🏥 看診</button>
+              <button type="button" onclick="setEvIcon('🎂')" class="px-2 py-0.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10">🎂 生日</button>
+              <button type="button" onclick="setEvIcon('✈️')" class="px-2 py-0.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10">✈️ 出遊</button>
+              <button type="button" onclick="setEvIcon('🎉')" class="px-2 py-0.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10">🎉 活動</button>
+            </div>
           </div>
 
           <div id="ruleCatRow" class="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -489,7 +507,7 @@
     const LS_DEMO_KEY = "daylog_demo_db_v1";
     const LS_TAGS_KEY = "daylog_tags_v1";
     const LS_SPECIAL_KEY = "daylog_special_dates_v1";
-    const LS_CACHE_KEY = "daylog_cache_v5";
+    const LS_CACHE_KEY = "daylog_cache_v6";
     let loadSeq = 0;
 
     const BUILTIN_HOLIDAYS = {
@@ -605,6 +623,7 @@
       weekTodos: [],
       monthTodos: [],
       projects: [],
+      events: [],
       weekRange: { start: "", end: "" },
       carryOver: [],
       logs: [],
@@ -724,7 +743,7 @@
       return false;
     }
 
-    function buildDemoCalendarMonth(viewDateStr, rules, allTodos, allLogs) {
+    function buildDemoCalendarMonth(viewDateStr, rules, allTodos, allLogs, allEvents = []) {
       const [y, m] = viewDateStr.split("-").map(Number);
       const dim = new Date(y, m, 0).getDate();
       const out = [];
@@ -738,9 +757,11 @@
         const due = rules.filter((r) => isRuleDue(r, ds) && !skippedIds.has(r.id)).map((r) => r.title);
         const dayTodos = allTodos.filter((t) => t.date === ds && t.status !== "archived" && t.status !== "skipped");
         const dayLogs = allLogs.filter((l) => l.date === ds);
+        const dayEvents = (allEvents || []).filter((ev) => ev.date === ds).sort((a, b) => String(a.time || "").localeCompare(String(b.time || "")));
         out.push({
           date: ds,
           due_rules: due,
+          events: dayEvents,
           todos_total: dayTodos.length,
           todos_done: dayTodos.filter((t) => t.status === "done").length,
           logs_count: dayLogs.length,
@@ -808,6 +829,7 @@
           .filter((l) => String(l.date || "").slice(0, 7) === monthPrefix)
           .slice()
           .sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : 0));
+        const dayEvents = (db.events || []).filter((ev) => ev.date === dateStr).sort((a, b) => String(a.time || "").localeCompare(String(b.time || "")));
         return {
           ok: true,
           date: dateStr,
@@ -816,6 +838,7 @@
           week_todos: weekTodos,
           month_todos: monthTodos,
           projects,
+          events: dayEvents,
           carry_over_todos: dateStr === realTodayStr
             ? db.todos.filter((t) => (t.scope || "day") === "day" && t.source !== "monthly" && t.status === "pending" && t.date < dateStr && t.date >= minCarry)
             : [],
@@ -823,8 +846,20 @@
           month_logs: monthLogs,
           monthly_rules: db.rules.slice(),
           stats: computeDemoStats(db.logs, dateStr),
-          calendar_days: buildDemoCalendarMonth(dateStr, db.rules, db.todos.filter((t) => (t.scope || "day") === "day"), db.logs),
+          calendar_days: buildDemoCalendarMonth(dateStr, db.rules, db.todos.filter((t) => (t.scope || "day") === "day"), db.logs, db.events || []),
         };
+      }
+      if (action === "saveEvent") {
+        if (!db.events) db.events = [];
+        const ev = { id: genId("ev"), date: dateStr, title: payload.title, icon: payload.icon || "📌", time: payload.time || "" };
+        db.events.push(ev);
+        saveDemoDb(db);
+        return { ok: true, event: ev };
+      }
+      if (action === "deleteEvent") {
+        db.events = (db.events || []).filter((ev) => ev.id !== payload.id);
+        saveDemoDb(db);
+        return { ok: true };
       }
       if (action === "addTodo") {
         const todo = { id: genId("td"), date: dateStr, title: payload.title, source: "manual", rule_id: "", status: "pending", done_at: "", pinned: false, scope: payload.scope || "day", project_id: payload.project_id || "", target_count: Math.max(1, Number(payload.target_count || 1)), done_count: 0, parent_id: payload.parent_id || "" };
@@ -1068,6 +1103,7 @@
       state.weekTodos = data.week_todos || [];
       state.monthTodos = data.month_todos || [];
       state.projects = data.projects || [];
+      state.events = data.events || [];
       state.weekRange = data.week_range || { start: "", end: "" };
       state.carryOver = data.carry_over_todos || [];
       state.logs = data.logs || [];
@@ -1136,13 +1172,45 @@
       if (!sp) {
         banner.classList.add("hidden");
         todoCol.style.borderColor = "";
-        return;
+      } else {
+        document.getElementById("specialDayIcon").textContent = sp.icon;
+        document.getElementById("specialDayName").textContent = sp.name;
+        banner.className = `px-3 py-1.5 rounded-xl border flex items-center gap-2 ${sp.badge}`;
+        todoCol.style.borderColor = "rgba(16, 185, 129, 0.42)";
       }
-      document.getElementById("specialDayIcon").textContent = sp.icon;
-      document.getElementById("specialDayName").textContent = sp.name;
-      banner.className = `px-3 py-1.5 rounded-xl border flex items-center gap-2 ${sp.badge}`;
-      todoCol.style.borderColor = "rgba(16, 185, 129, 0.42)";
+
+      const evBar = document.getElementById("dayEventsBar");
+      const evs = state.events || [];
+      if (!evs.length) {
+        evBar.classList.add("hidden");
+        evBar.innerHTML = "";
+      } else {
+        evBar.classList.remove("hidden");
+        evBar.innerHTML = evs.map((ev) => `
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-sky-500/15 border border-sky-400/35 text-xs text-sky-200">
+            <span>${esc(ev.icon || "📌")}</span>
+            ${ev.time ? `<span class="font-mono text-[11px] opacity-80">${esc(ev.time)}</span>` : ""}
+            <span class="font-semibold">${esc(ev.title)}</span>
+            <button type="button" onclick="removeEvent('${ev.id}')" class="text-sky-300/70 hover:text-red-400 text-xs pl-0.5" title="刪除活動">×</button>
+          </span>
+        `).join("");
+      }
     }
+
+    window.removeEvent = async (id) => {
+      state.events = state.events.filter((ev) => ev.id !== id);
+      (state.calendarDays || []).forEach((c) => {
+        if (c.date === state.date) c.events = (c.events || []).filter((ev) => ev.id !== id);
+      });
+      renderSpecialDayBanner();
+      renderCalendar();
+      try {
+        await apiCall("deleteEvent", { id });
+      } catch (err) {
+        showToast("刪除活動失敗：" + err.message, true);
+        await loadDay();
+      }
+    };
 
     function renderCalOverview() {
       const wr = state.weekRange || {};
@@ -1213,6 +1281,9 @@
         const projBar = activeProjs.length
           ? `<div class="flex gap-0.5" title="進行中計畫：${activeProjs.map((p) => esc(p.title)).join(", ")}">${activeProjs.slice(0, 3).map(() => `<span class="h-1 flex-1 rounded-full bg-emerald-400/80"></span>`).join("")}</div>`
           : "";
+        const evHtml = (info.events || []).slice(0, 2).map((ev) =>
+          `<div class="text-[10px] truncate px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-200 border border-sky-400/30">${esc(ev.icon || "📌")} ${ev.time ? esc(ev.time) + " " : ""}${esc(ev.title)}</div>`
+        ).join("") + ((info.events || []).length > 2 ? `<div class="text-[10px] text-sky-300/80 px-1">+${info.events.length - 2} 活動</div>` : "");
         const dueHtml = (info.due_rules || []).slice(0, 2).map((t) =>
           `<div class="text-[10px] truncate px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-200 border border-amber-500/20">${esc(t)}</div>`
         ).join("") + ((info.due_rules || []).length > 2 ? `<div class="text-[10px] text-zinc-400 px-1">+${info.due_rules.length - 2} 項</div>` : "");
@@ -1229,6 +1300,7 @@
               ${spBadge}
             </div>
             ${projBar}
+            ${evHtml}
             ${dueHtml}
             ${statHtml}
           </button>
@@ -2035,7 +2107,8 @@
       document.getElementById("ruleOptRange").classList.toggle("hidden", state.ruleType !== "range");
       document.getElementById("ruleOptCount").classList.toggle("hidden", state.ruleType !== "week" && state.ruleType !== "month");
       document.getElementById("ruleOptProject").classList.toggle("hidden", state.ruleType !== "project");
-      document.getElementById("ruleCatRow").classList.toggle("hidden", state.ruleType === "project");
+      document.getElementById("ruleOptEvent").classList.toggle("hidden", state.ruleType !== "event");
+      document.getElementById("ruleCatRow").classList.toggle("hidden", state.ruleType === "project" || state.ruleType === "event");
       const phMap = {
         monthly: "每月固定事項標題...",
         weekly: "每週固定事項標題...",
@@ -2044,10 +2117,17 @@
         week: "本週彈性目標（如：練習畫畫）...",
         month: "本月彈性目標（如：閱讀書單）...",
         project: "新計畫／專案名稱（如：考取駕照）...",
+        event: "活動／行程名稱（如：朋友聚餐、牙醫回診）...",
       };
       document.getElementById("ruleTitleInput").placeholder = phMap[state.ruleType] || "標題...";
-      document.getElementById("ruleSubmitBtn").textContent = state.ruleType === "project" ? "建立計畫" : "新增";
+      document.getElementById("ruleSubmitBtn").textContent = state.ruleType === "project" ? "建立計畫" : (state.ruleType === "event" ? "加入活動" : "新增");
     }
+
+    window.setEvIcon = (ic) => {
+      const el = document.getElementById("eventIconInput");
+      if (el) el.value = ic;
+    };
+    document.getElementById("eventDateInput").value = state.date;
 
     function syncWeekdayChips() {
       document.querySelectorAll(".wd-btn").forEach((b) => {
@@ -2112,6 +2192,22 @@
         } catch (err) {
           showToast("新增目標失敗：" + err.message, true);
           await loadDay();
+        }
+        return;
+      }
+
+      if (state.ruleType === "event") {
+        const evDate = document.getElementById("eventDateInput").value || state.date;
+        const evTime = document.getElementById("eventTimeInput").value || "";
+        const evIcon = (document.getElementById("eventIconInput").value || "📌").trim() || "📌";
+        titleEl.value = "";
+        document.getElementById("eventTimeInput").value = "";
+        try {
+          await apiCall("saveEvent", { date: evDate, title, icon: evIcon, time: evTime });
+          showToast(`已新增活動 ${evIcon} ${title} (${evDate})`);
+          await loadDay(evDate);
+        } catch (err) {
+          showToast("新增活動失敗：" + err.message, true);
         }
         return;
       }

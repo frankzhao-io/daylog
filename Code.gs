@@ -15,6 +15,7 @@ const SHEET_SCHEMAS = {
   Daily_Todos: ["id", "date", "title", "source", "rule_id", "status", "created_at", "done_at", "pinned", "scope", "project_id", "target_count", "done_count", "parent_id", "category"],
   Daily_Logs: ["id", "date", "title", "source", "todo_id", "tag", "created_at"],
   Projects: ["id", "title", "start_date", "end_date", "status", "created_at"],
+  Events: ["id", "date", "title", "icon", "time", "created_at"],
 };
 
 function getCacheVer_() {
@@ -128,6 +129,12 @@ function doPost(e) {
         break;
       case "deleteProject":
         result = deleteRowById_("Projects", body.id);
+        break;
+      case "saveEvent":
+        result = saveEvent_(dateStr, body.title, body.icon, body.time);
+        break;
+      case "deleteEvent":
+        result = deleteRowById_("Events", body.id);
         break;
       default:
         return jsonOut_({ ok: false, error: "Unknown POST action: " + action });
@@ -408,8 +415,22 @@ function getTodayData_(dateStr) {
       if (a.date !== b.date) return a.date < b.date ? 1 : -1;
       return String(a.created_at) < String(b.created_at) ? 1 : -1;
     });
+  const allEvents = readRows_(sheets.Events, SHEET_SCHEMAS.Events).map(function (ev) {
+    return {
+      id: String(ev.id),
+      date: String(ev.date),
+      title: String(ev.title),
+      icon: String(ev.icon || "📌"),
+      time: String(ev.time || ""),
+      created_at: String(ev.created_at || ""),
+    };
+  });
+  const dayEvents = allEvents
+    .filter(function (ev) { return ev.date === dateStr; })
+    .sort(function (a, b) { return String(a.time).localeCompare(String(b.time)); });
+
   const stats = computeStats_(allLogs, dateStr);
-  const calendarDays = buildCalendarMonth_(dateStr, rules, todos, allLogs);
+  const calendarDays = buildCalendarMonth_(dateStr, rules, todos, allLogs, allEvents);
 
   rules.sort(function (a, b) {
     if (a.rule_type !== b.rule_type) return String(a.rule_type).localeCompare(String(b.rule_type));
@@ -423,6 +444,7 @@ function getTodayData_(dateStr) {
     week_todos: weekTodos,
     month_todos: monthTodos,
     projects: projects,
+    events: dayEvents,
     carry_over_todos: carryOverTodos,
     logs: logs,
     month_logs: monthLogs,
@@ -518,6 +540,17 @@ function prefetchRangeData_(centerDateStr, beforeDays, afterDays) {
     };
   });
 
+  const allEvents = readRows_(sheets.Events, SHEET_SCHEMAS.Events).map(function (ev) {
+    return {
+      id: String(ev.id),
+      date: String(ev.date),
+      title: String(ev.title),
+      icon: String(ev.icon || "📌"),
+      time: String(ev.time || ""),
+      created_at: String(ev.created_at || ""),
+    };
+  });
+
   const realTodayStr = formatDate_(new Date());
   const monthMetaCache = {};
   const days = {};
@@ -528,7 +561,7 @@ function prefetchRangeData_(centerDateStr, beforeDays, afterDays) {
     if (!monthMetaCache[mp]) {
       monthMetaCache[mp] = {
         stats: computeStats_(allLogs, ds),
-        calendar_days: buildCalendarMonth_(ds, rules, todos, allLogs),
+        calendar_days: buildCalendarMonth_(ds, rules, todos, allLogs, allEvents),
         month_logs: allLogs
           .filter(function (l) { return l.date.slice(0, 7) === mp; })
           .sort(function (a, b) {
@@ -575,6 +608,7 @@ function prefetchRangeData_(centerDateStr, beforeDays, afterDays) {
       week_todos: todos.filter(function (t) { return t.scope === "week" && t.date >= weekStart && t.date <= weekEnd; }),
       month_todos: todos.filter(function (t) { return t.scope === "month" && t.date.slice(0, 7) === mp; }),
       projects: projects,
+      events: allEvents.filter(function (ev) { return ev.date === ds; }).sort(function (a, b) { return String(a.time).localeCompare(String(b.time)); }),
       carry_over_todos: ds === realTodayStr
         ? todos.filter(function (t) { return t.scope === "day" && t.source !== "monthly" && t.status === "pending" && t.date < ds && t.date >= minCarryDate; })
         : [],
@@ -588,7 +622,7 @@ function prefetchRangeData_(centerDateStr, beforeDays, afterDays) {
   return { days: days };
 }
 
-function buildCalendarMonth_(viewDateStr, rules, allTodos, allLogs) {
+function buildCalendarMonth_(viewDateStr, rules, allTodos, allLogs, allEvents) {
   const parts = viewDateStr.split("-").map(Number);
   const y = parts[0];
   const m = parts[1];
@@ -622,6 +656,14 @@ function buildCalendarMonth_(viewDateStr, rules, allTodos, allLogs) {
     }
   });
 
+  const eventMap = {};
+  (allEvents || []).forEach(function (ev) {
+    if (String(ev.date || "").slice(0, 7) === monthPrefix) {
+      if (!eventMap[ev.date]) eventMap[ev.date] = [];
+      eventMap[ev.date].push({ id: ev.id, title: ev.title, icon: ev.icon || "📌", time: ev.time || "" });
+    }
+  });
+
   const out = [];
   for (let d = 1; d <= daysInMonth; d++) {
     const ds = y + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0");
@@ -631,9 +673,11 @@ function buildCalendarMonth_(viewDateStr, rules, allTodos, allLogs) {
       if (isRuleTriggeredOnDate_(r, ds) && !skipMap[r.id]) dueTitles.push(r.title);
     });
     const td = todoMap[ds] || { total: 0, done: 0 };
+    const evs = (eventMap[ds] || []).slice().sort(function (a, b) { return String(a.time).localeCompare(String(b.time)); });
     out.push({
       date: ds,
       due_rules: dueTitles,
+      events: evs,
       todos_total: td.total,
       todos_done: td.done,
       logs_count: logMap[ds] || 0,
@@ -1030,6 +1074,29 @@ function exportAllData_() {
     monthly_rules: readRows_(sheets.Monthly_Rules, SHEET_SCHEMAS.Monthly_Rules),
     daily_todos: readRows_(sheets.Daily_Todos, SHEET_SCHEMAS.Daily_Todos),
     daily_logs: readRows_(sheets.Daily_Logs, SHEET_SCHEMAS.Daily_Logs),
+    projects: readRows_(sheets.Projects, SHEET_SCHEMAS.Projects),
+    events: readRows_(sheets.Events, SHEET_SCHEMAS.Events),
+  };
+}
+
+function saveEvent_(dateStr, title, icon, time) {
+  const cleanTitle = String(title || "").trim();
+  if (!cleanTitle) throw new Error("Event title cannot be empty");
+  const cleanIcon = String(icon || "📌").trim() || "📌";
+  const cleanTime = String(time || "").trim();
+  const sheets = ensureSheets_();
+  const id = genId_("ev");
+  const nowIso = new Date().toISOString();
+  sheets.Events.appendRow([id, dateStr, cleanTitle, cleanIcon, cleanTime, nowIso]);
+  return {
+    event: {
+      id: id,
+      date: dateStr,
+      title: cleanTitle,
+      icon: cleanIcon,
+      time: cleanTime,
+      created_at: nowIso,
+    },
   };
 }
 
