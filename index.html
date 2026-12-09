@@ -502,6 +502,24 @@
     </div>
   </div>
 
+  <!-- Calendar Day Detail Modal -->
+  <div id="dayDetailModal" onclick="if (event.target === this) closeDayDetailModal()" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass rounded-2xl max-w-lg w-full p-5 border border-white/15 max-h-[85vh] flex flex-col gap-3">
+      <div class="flex items-start justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 id="dayDetailTitle" class="text-base font-bold text-white"></h3>
+          <span id="dayDetailBadge" class="hidden text-[11px] px-2 py-0.5 rounded-md border"></span>
+        </div>
+        <button type="button" onclick="closeDayDetailModal()" class="text-zinc-400 hover:text-white text-lg leading-none px-1">×</button>
+      </div>
+      <div id="dayDetailBody" class="overflow-y-auto space-y-3 pr-1 text-xs"></div>
+      <div class="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
+        <button type="button" onclick="closeDayDetailModal()" class="px-3 py-2 rounded-xl text-xs font-medium glass-soft hover:bg-white/10 text-zinc-200">關閉</button>
+        <button id="dayDetailJumpBtn" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white">📋 切到這一天（三欄檢視）</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div id="toast" class="hidden fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl text-xs font-medium glass border border-white/15 text-white shadow-2xl"></div>
 
@@ -1535,6 +1553,14 @@
         const dueHtml = (info.due_rules || []).slice(0, 2).map((t) =>
           `<div class="text-[10px] truncate px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-200 border border-amber-500/20">${esc(t)}</div>`
         ).join("") + ((info.due_rules || []).length > 2 ? `<div class="text-[10px] text-zinc-400 px-1">+${info.due_rules.length - 2} 項</div>` : "");
+        const dayLogs = (state.monthLogs || []).filter((l) => l.date === info.date);
+        const maxLogChips = ((info.events || []).length + (info.due_rules || []).length) > 0 ? 1 : 2;
+        const logHtml = dayLogs.slice(0, maxLogChips).map((l) =>
+          `<div class="text-[10px] truncate px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-200 border border-emerald-500/25">✓ ${esc(l.title)}</div>`
+        ).join("") + (dayLogs.length > maxLogChips ? `<div class="text-[10px] text-emerald-300/80 px-1">+${dayLogs.length - maxLogChips} 紀錄</div>` : "");
+        const cellTooltip = dayLogs.length
+          ? `title="${esc(dayLogs.map((l) => "✓ " + l.title + (l.tag ? " #" + l.tag : "")).join("\n"))}"`
+          : "";
         const statHtml = (info.todos_total > 0 || info.logs_count > 0)
           ? `<div class="mt-auto pt-1 flex items-center justify-between text-[10px] font-mono">
                <span class="text-violet-300">${info.todos_done}/${info.todos_total}</span>
@@ -1542,7 +1568,7 @@
              </div>`
           : "";
         cells.push(`
-          <button type="button" onclick="openCalendarDay('${info.date}')" class="min-h-[88px] rounded-xl border p-1.5 flex flex-col gap-1 text-left transition ${ring}">
+          <button type="button" ${cellTooltip} onclick="openDayDetailModal('${info.date}')" class="min-h-[88px] rounded-xl border p-1.5 flex flex-col gap-1 text-left transition ${ring}">
             <div class="flex items-center justify-between gap-1">
               <span class="text-xs font-bold ${isToday ? "px-1.5 py-0.5 rounded-md bg-violet-600 text-white" : "text-zinc-200"}">${dayNum}</span>
               ${spBadge}
@@ -1550,6 +1576,7 @@
             ${projBar}
             ${evHtml}
             ${dueHtml}
+            ${logHtml}
             ${statHtml}
           </button>
         `);
@@ -1626,6 +1653,128 @@
       setViewMode("daily");
       await loadDay(ds);
     };
+
+    window.closeDayDetailModal = () => {
+      document.getElementById("dayDetailModal").classList.add("hidden");
+    };
+
+    window.openDayDetailModal = (ds) => {
+      const [y, m, d] = ds.split("-").map(Number);
+      const wdNames = ["日", "一", "二", "三", "四", "五", "六"];
+      const wd = wdNames[new Date(y, m - 1, d).getDay()];
+      document.getElementById("dayDetailTitle").textContent = `${y}/${String(m).padStart(2, "0")}/${String(d).padStart(2, "0")}（週${wd}）`;
+
+      const sp = getSpecialDay(ds);
+      const badgeEl = document.getElementById("dayDetailBadge");
+      if (sp) {
+        badgeEl.className = `text-[11px] px-2 py-0.5 rounded-md border ${sp.badge}`;
+        badgeEl.textContent = `${sp.icon} ${sp.name}`;
+      } else {
+        badgeEl.className = "hidden";
+      }
+
+      const calInfo = (state.calendarDays || []).find((c) => c.date === ds) || {
+        date: ds,
+        due_rules: [],
+        events: [],
+        todos_total: 0,
+        todos_done: 0,
+        logs_count: 0,
+      };
+      const dayLogs = ds === state.date
+        ? (state.logs || [])
+        : (state.monthLogs || []).filter((l) => l.date === ds);
+
+      let dayTodos = [];
+      if (ds === state.date) {
+        dayTodos = (state.todos || []).filter((t) => t.status !== "skipped" && t.status !== "archived");
+      } else if (window.FB && window.FB.user && fbStore.loaded) {
+        dayTodos = (fbStore.todos || []).filter((t) => (t.scope || "day") === "day" && t.date === ds && t.status !== "skipped" && t.status !== "archived");
+      } else if (!hasBackend()) {
+        const db = loadDemoDb();
+        dayTodos = (db.todos || []).filter((t) => (t.scope || "day") === "day" && t.date === ds && t.status !== "skipped" && t.status !== "archived");
+      }
+
+      const activeProjs = (state.projects || []).filter((p) => (!p.start_date || ds >= p.start_date) && (!p.end_date || ds <= p.end_date) && (p.start_date || p.end_date));
+      const events = calInfo.events || [];
+      const sections = [];
+
+      if (activeProjs.length) {
+        sections.push(`
+          <div class="glass-soft rounded-xl p-3">
+            <div class="text-[11px] font-semibold text-emerald-300 mb-1.5">🚀 進行中計畫</div>
+            <div class="flex flex-wrap gap-1.5">
+              ${activeProjs.map((p) => `<span class="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-200 border border-emerald-500/25">${esc(p.title)}</span>`).join("")}
+            </div>
+          </div>
+        `);
+      }
+
+      if (events.length) {
+        sections.push(`
+          <div class="glass-soft rounded-xl p-3">
+            <div class="text-[11px] font-semibold text-sky-300 mb-1.5">📌 活動／事件（${events.length}）</div>
+            <div class="space-y-1">
+              ${events.map((ev) => `<div class="px-2 py-1 rounded-lg bg-sky-500/15 text-sky-200 border border-sky-400/25">${esc(ev.icon || "📌")} ${ev.time ? `<span class="font-mono text-sky-300">${esc(ev.time)}</span> ` : ""}${esc(ev.title)}</div>`).join("")}
+            </div>
+          </div>
+        `);
+      }
+
+      if (dayTodos.length) {
+        const doneCount = dayTodos.filter((t) => t.status === "done").length;
+        sections.push(`
+          <div class="glass-soft rounded-xl p-3">
+            <div class="text-[11px] font-semibold text-violet-300 mb-1.5">📋 當日待辦（${doneCount}/${dayTodos.length}）</div>
+            <div class="space-y-1">
+              ${dayTodos.map((t) => `
+                <div class="flex items-center gap-2 py-0.5">
+                  <span class="${t.status === "done" ? "text-emerald-400" : "text-zinc-400"}">${t.status === "done" ? "✓" : "○"}</span>
+                  <span class="${t.status === "done" ? "line-through text-zinc-400" : "text-zinc-200"}">${esc(t.title)}</span>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        `);
+      } else if ((calInfo.due_rules || []).length || calInfo.todos_total > 0) {
+        sections.push(`
+          <div class="glass-soft rounded-xl p-3">
+            <div class="text-[11px] font-semibold text-amber-300 mb-1.5">📋 當日例行／待辦（${calInfo.todos_done}/${calInfo.todos_total}）</div>
+            <div class="flex flex-wrap gap-1.5">
+              ${(calInfo.due_rules || []).map((title) => `<span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-200 border border-amber-500/25">${esc(title)}</span>`).join("")}
+            </div>
+          </div>
+        `);
+      }
+
+      sections.push(`
+        <div class="glass-soft rounded-xl p-3">
+          <div class="text-[11px] font-semibold text-emerald-300 mb-1.5">✅ 今日做了什麼（${dayLogs.length} 筆）</div>
+          ${dayLogs.length
+            ? `<div class="space-y-1.5">
+                ${dayLogs.map((l) => `
+                  <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+                    <span class="text-zinc-100"><span class="text-emerald-400 mr-1">✓</span>${esc(l.title)}</span>
+                    ${l.tag ? `<span class="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200">#${esc(l.tag)}</span>` : ""}
+                  </div>
+                `).join("")}
+              </div>`
+            : `<div class="text-zinc-500 py-1">這天還沒有完成紀錄</div>`
+          }
+        </div>
+      `);
+
+      document.getElementById("dayDetailBody").innerHTML = sections.join("");
+      document.getElementById("dayDetailJumpBtn").onclick = async () => {
+        closeDayDetailModal();
+        await openCalendarDay(ds);
+      };
+      document.getElementById("dayDetailModal").classList.remove("hidden");
+    };
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeDayDetailModal();
+    });
 
     function renderStatsAndHeatmap() {
       const st = state.stats || {};
@@ -2015,11 +2164,13 @@
 
     function syncCurrentCalDay() {
       const calDay = (state.calendarDays || []).find((c) => c.date === state.date);
-      if (!calDay) return;
-      const activeTodos = state.todos.filter((x) => x.status !== "skipped");
-      calDay.todos_total = activeTodos.length;
-      calDay.todos_done = activeTodos.filter((x) => x.status === "done").length;
-      calDay.logs_count = state.logs.length;
+      if (calDay) {
+        const activeTodos = state.todos.filter((x) => x.status !== "skipped");
+        calDay.todos_total = activeTodos.length;
+        calDay.todos_done = activeTodos.filter((x) => x.status === "done").length;
+        calDay.logs_count = state.logs.length;
+      }
+      state.monthLogs = (state.monthLogs || []).filter((l) => l.date !== state.date).concat((state.logs || []).map((l) => ({ ...l })));
     }
 
     window.toggleTodo = async (id, el) => {
