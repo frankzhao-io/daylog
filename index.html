@@ -1065,18 +1065,18 @@
         const mondayOffset = dow === 0 ? -6 : 1 - dow;
         const weekStart = shiftDate(dateStr, mondayOffset);
         const weekEnd = shiftDate(weekStart, 6);
-        const dayTodos = (db.todos || []).filter((t) => (t.scope || "day") === "day" && t.date === dateStr && t.status !== "archived");
-        const weekTodos = (db.todos || []).filter((t) => t.scope === "week" && t.date >= weekStart && t.date <= weekEnd && t.status !== "archived");
-        const monthTodos = (db.todos || []).filter((t) => t.scope === "month" && String(t.date || "").slice(0, 7) === monthPrefix && t.status !== "archived");
+        const dayTodos = (db.todos || []).filter((t) => (t.scope || "day") === "day" && t.date === dateStr && t.status !== "archived").map((t) => ({ ...t }));
+        const weekTodos = (db.todos || []).filter((t) => t.scope === "week" && t.date >= weekStart && t.date <= weekEnd && t.status !== "archived").map((t) => ({ ...t }));
+        const monthTodos = (db.todos || []).filter((t) => t.scope === "month" && String(t.date || "").slice(0, 7) === monthPrefix && t.status !== "archived").map((t) => ({ ...t }));
         const projects = (db.projects || []).filter((p) => p.status !== "archived").map((p) => {
-          const steps = (db.todos || []).filter((t) => t.scope === "project" && t.project_id === p.id && t.status !== "archived");
+          const steps = (db.todos || []).filter((t) => t.scope === "project" && t.project_id === p.id && t.status !== "archived").map((s) => ({ ...s }));
           return { ...p, steps, done_count: steps.filter((s) => s.status === "done").length, total_count: steps.length };
         });
         const monthLogs = (db.logs || [])
           .filter((l) => String(l.date || "").slice(0, 7) === monthPrefix)
-          .slice()
+          .map((l) => ({ ...l }))
           .sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : 0));
-        const dayEvents = (db.events || []).filter((ev) => ev.date === dateStr).sort((a, b) => String(a.time || "").localeCompare(String(b.time || "")));
+        const dayEvents = (db.events || []).filter((ev) => ev.date === dateStr).map((ev) => ({ ...ev })).sort((a, b) => String(a.time || "").localeCompare(String(b.time || "")));
         return {
           ok: true,
           date: dateStr,
@@ -1087,11 +1087,11 @@
           projects,
           events: dayEvents,
           carry_over_todos: dateStr === realTodayStr
-            ? (db.todos || []).filter((t) => (t.scope || "day") === "day" && t.source !== "monthly" && t.status === "pending" && t.date < dateStr && t.date >= minCarry)
+            ? (db.todos || []).filter((t) => (t.scope || "day") === "day" && t.source !== "monthly" && t.status === "pending" && t.date < dateStr && t.date >= minCarry).map((t) => ({ ...t }))
             : [],
-          logs: (db.logs || []).filter((l) => l.date === dateStr),
+          logs: (db.logs || []).filter((l) => l.date === dateStr).map((l) => ({ ...l })),
           month_logs: monthLogs,
-          monthly_rules: (db.rules || []).slice(),
+          monthly_rules: (db.rules || []).map((r) => ({ ...r })),
           stats: computeDemoStats(db.logs || [], dateStr),
           calendar_days: buildDemoCalendarMonth(dateStr, db.rules || [], (db.todos || []).filter((t) => (t.scope || "day") === "day"), db.logs || [], db.events || []),
         };
