@@ -147,7 +147,8 @@
       </div>
 
       <!-- Actions -->
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 flex-wrap">
+        <button id="authBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/20 transition">🔑 Google 登入</button>
         <button id="calendarViewBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-200 transition">📅 行事曆</button>
         <button id="historyViewBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-emerald-200 transition">📜 紀錄總覽</button>
         <button id="refreshBtn" class="px-3 py-1.5 rounded-xl text-xs font-medium glass-soft hover:bg-white/10 text-zinc-200 transition">↻ 重新整理</button>
@@ -474,15 +475,15 @@
   <div id="settingsModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="glass rounded-2xl max-w-md w-full p-5 border border-white/15">
       <div class="flex items-center justify-between mb-3">
-        <h3 class="text-base font-bold text-white">連線設定（Google Apps Script）</h3>
+        <h3 class="text-base font-bold text-white">連線設定（Google Sheets 背景備份）</h3>
         <button id="closeSettingsBtn" class="text-zinc-400 hover:text-white text-lg leading-none">×</button>
       </div>
       <div class="space-y-3">
         <div>
-          <label class="block text-xs font-medium text-zinc-300 mb-1">Apps Script Web App URL</label>
+          <label class="block text-xs font-medium text-zinc-300 mb-1">Apps Script Web App URL（選填，用於背景備份與寄信）</label>
           <input id="gasUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec"
             class="w-full rounded-xl bg-black/40 border border-white/10 px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-400" />
-          <p class="text-[11px] text-zinc-500 mt-1">留空則使用本機 localStorage 試用模式；僅存於你的瀏覽器。</p>
+          <p class="text-[11px] text-zinc-500 mt-1">登入 Google（Firebase）後，資料會以 ~0.1s 讀寫 Firebase，並於背景自動備份到這個 Google Sheet。</p>
         </div>
         <div>
           <label class="block text-xs font-medium text-zinc-300 mb-1">Secret Token（選填）</label>
@@ -490,9 +491,12 @@
             class="w-full rounded-xl bg-black/40 border border-white/10 px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-400" />
         </div>
         <div id="settingsStatus" class="text-xs min-h-[18px]"></div>
-        <div class="flex justify-end gap-2 pt-1">
-          <button id="testConnBtn" type="button" class="px-3 py-2 rounded-xl text-xs font-medium glass-soft hover:bg-white/10 text-zinc-200">測試連線</button>
-          <button id="saveSettingsBtn" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white">儲存並同步</button>
+        <div class="flex flex-wrap justify-between gap-2 pt-1">
+          <button id="importGasBtn" type="button" class="px-3 py-2 rounded-xl text-xs font-medium bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-emerald-200">📥 從 Sheet 匯入</button>
+          <div class="flex gap-2">
+            <button id="testConnBtn" type="button" class="px-3 py-2 rounded-xl text-xs font-medium glass-soft hover:bg-white/10 text-zinc-200">測試連線</button>
+            <button id="saveSettingsBtn" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white">儲存</button>
+          </div>
         </div>
       </div>
     </div>
@@ -1007,10 +1011,246 @@
       return { ok: false, error: "Unknown action" };
     }
 
-    // --- Unified API Client (GET for reads, text/plain POST for mutations) ---
+    // --- Unified API Client (Firebase Primary -> GAS Fallback -> Local Demo) ---
+    let fbStore = { rules: [], todos: [], logs: [], projects: [], events: [], loaded: false };
+    let backupTimer = null;
+
+    function isFirebaseActive() {
+      return Boolean(window.FB && window.FB.user && fbStore.loaded);
+    }
+
+    function scheduleSheetBackup() {
+      if (!isFirebaseActive() || !isRemoteMode()) return;
+      clearTimeout(backupTimer);
+      backupTimer = setTimeout(async () => {
+        try {
+          await fetch(state.config.gasUrl.trim(), {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+              action: "backupSnapshot",
+              token: state.config.gasToken || "",
+              monthly_rules: fbStore.rules || [],
+              daily_todos: fbStore.todos || [],
+              daily_logs: fbStore.logs || [],
+              projects: fbStore.projects || [],
+              events: fbStore.events || [],
+            }),
+          });
+        } catch {}
+      }, 2000);
+    }
+
+    function dispatchOnStore(db, action, payload = {}, persistFn = null) {
+      const dateStr = payload.date || state.date;
+      const nowIso = new Date().toISOString();
+      const dirty = new Set();
+
+      if (action === "getToday") {
+        (db.rules || []).forEach((r) => {
+          if (isRuleDue(r, dateStr)) {
+            const exists = (db.todos || []).some((t) => t.date === dateStr && t.source === "monthly" && t.rule_id === r.id);
+            if (!exists) {
+              db.todos.push({ id: genId("td"), date: dateStr, title: r.title, source: "monthly", rule_id: r.id, status: "pending", done_at: "", pinned: false, scope: "day", project_id: "", target_count: 1, done_count: 0, parent_id: "", category: r.category || "" });
+              dirty.add("todos");
+            }
+          }
+        });
+        if (persistFn && dirty.size) persistFn(Array.from(dirty));
+        const minCarry = shiftDate(dateStr, -7);
+        const realTodayStr = formatLocalDate(new Date());
+        const monthPrefix = dateStr.slice(0, 7);
+        const [yy, mm, dd] = dateStr.split("-").map(Number);
+        const dow = new Date(yy, mm - 1, dd).getDay();
+        const mondayOffset = dow === 0 ? -6 : 1 - dow;
+        const weekStart = shiftDate(dateStr, mondayOffset);
+        const weekEnd = shiftDate(weekStart, 6);
+        const dayTodos = (db.todos || []).filter((t) => (t.scope || "day") === "day" && t.date === dateStr && t.status !== "archived");
+        const weekTodos = (db.todos || []).filter((t) => t.scope === "week" && t.date >= weekStart && t.date <= weekEnd && t.status !== "archived");
+        const monthTodos = (db.todos || []).filter((t) => t.scope === "month" && String(t.date || "").slice(0, 7) === monthPrefix && t.status !== "archived");
+        const projects = (db.projects || []).filter((p) => p.status !== "archived").map((p) => {
+          const steps = (db.todos || []).filter((t) => t.scope === "project" && t.project_id === p.id && t.status !== "archived");
+          return { ...p, steps, done_count: steps.filter((s) => s.status === "done").length, total_count: steps.length };
+        });
+        const monthLogs = (db.logs || [])
+          .filter((l) => String(l.date || "").slice(0, 7) === monthPrefix)
+          .slice()
+          .sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : 0));
+        const dayEvents = (db.events || []).filter((ev) => ev.date === dateStr).sort((a, b) => String(a.time || "").localeCompare(String(b.time || "")));
+        return {
+          ok: true,
+          date: dateStr,
+          week_range: { start: weekStart, end: weekEnd },
+          todos: dayTodos,
+          week_todos: weekTodos,
+          month_todos: monthTodos,
+          projects,
+          events: dayEvents,
+          carry_over_todos: dateStr === realTodayStr
+            ? (db.todos || []).filter((t) => (t.scope || "day") === "day" && t.source !== "monthly" && t.status === "pending" && t.date < dateStr && t.date >= minCarry)
+            : [],
+          logs: (db.logs || []).filter((l) => l.date === dateStr),
+          month_logs: monthLogs,
+          monthly_rules: (db.rules || []).slice(),
+          stats: computeDemoStats(db.logs || [], dateStr),
+          calendar_days: buildDemoCalendarMonth(dateStr, db.rules || [], (db.todos || []).filter((t) => (t.scope || "day") === "day"), db.logs || [], db.events || []),
+        };
+      }
+
+      let out = { ok: true };
+      if (action === "saveEvent") {
+        if (!db.events) db.events = [];
+        const ev = { id: genId("ev"), date: dateStr, title: payload.title, icon: payload.icon || "📌", time: payload.time || "", created_at: nowIso };
+        db.events.push(ev);
+        dirty.add("events");
+        out = { ok: true, event: ev };
+      } else if (action === "deleteEvent") {
+        db.events = (db.events || []).filter((ev) => ev.id !== payload.id);
+        dirty.add("events");
+      } else if (action === "addTodo") {
+        const todo = { id: genId("td"), date: dateStr, title: payload.title, source: "manual", rule_id: "", status: "pending", created_at: nowIso, done_at: "", pinned: false, scope: payload.scope || "day", project_id: payload.project_id || "", target_count: Math.max(1, Number(payload.target_count || 1)), done_count: 0, parent_id: payload.parent_id || "", category: payload.category || "" };
+        db.todos.push(todo);
+        dirty.add("todos");
+        out = { ok: true, todo };
+      } else if (action === "saveProject") {
+        if (!db.projects) db.projects = [];
+        const proj = { id: genId("pj"), title: payload.title, start_date: payload.start_date || "", end_date: payload.end_date || "", status: "active", created_at: nowIso, steps: [], done_count: 0, total_count: 0 };
+        db.projects.push(proj);
+        dirty.add("projects");
+        out = { ok: true, project: proj };
+      } else if (action === "deleteProject") {
+        db.projects = (db.projects || []).filter((p) => p.id !== payload.id);
+        dirty.add("projects");
+      } else if (action === "updateTodo") {
+        const t = db.todos.find((x) => x.id === payload.id);
+        if (t) {
+          if (payload.title !== undefined) t.title = payload.title;
+          if (payload.pinned !== undefined) t.pinned = Boolean(payload.pinned);
+          dirty.add("todos");
+        }
+      } else if (action === "toggleTodo") {
+        const t = db.todos.find((x) => x.id === payload.id);
+        if (t) {
+          t.status = t.status === "done" ? "pending" : "done";
+          t.done_at = t.status === "done" ? nowIso : "";
+          dirty.add("todos");
+          const logDate = (t.scope || "day") === "day" ? t.date : (payload.log_date || dateStr);
+          if (t.status === "done") {
+            if (!db.logs.some((l) => l.todo_id === t.id && l.date === logDate)) {
+              const tag = t.category ? t.category : (t.scope === "week" ? "本週目標" : (t.scope === "month" ? "本月目標" : (t.scope === "project" ? "計畫推進" : (t.source === "monthly" ? "每月例行" : "待辦完成"))));
+              db.logs.push({ id: genId("lg"), date: logDate, title: t.title, source: "todo", todo_id: t.id, tag, created_at: nowIso });
+            }
+          } else {
+            db.logs = db.logs.filter((l) => l.todo_id !== t.id);
+          }
+          dirty.add("logs");
+        }
+      } else if (action === "incrementTodo") {
+        const t = db.todos.find((x) => x.id === payload.id);
+        if (t) {
+          const tCount = Math.max(1, Number(t.target_count || 1));
+          const cur = Number(t.done_count || 0);
+          const next = Math.min(tCount, Math.max(0, cur + Number(payload.delta || 1)));
+          t.done_count = next;
+          t.status = next >= tCount ? "done" : "pending";
+          t.done_at = t.status === "done" ? nowIso : "";
+          dirty.add("todos");
+          const logDate = (t.scope || "day") === "day" ? t.date : (payload.log_date || dateStr);
+          if (next > cur) {
+            const tag = t.category ? t.category : (t.scope === "week" ? "本週目標" : (t.scope === "month" ? "本月目標" : "計畫推進"));
+            db.logs.push({ id: genId("lg"), date: logDate, title: `${t.title} (${next}/${tCount})`, source: "todo", todo_id: t.id, tag, created_at: nowIso });
+          } else if (next < cur) {
+            for (let i = db.logs.length - 1; i >= 0; i--) {
+              if (db.logs[i].todo_id === t.id) { db.logs.splice(i, 1); break; }
+            }
+          }
+          dirty.add("logs");
+        }
+      } else if (action === "skipTodo") {
+        const t = db.todos.find((x) => x.id === payload.id);
+        if (t) {
+          t.status = t.status === "skipped" ? "pending" : "skipped";
+          t.done_at = "";
+          dirty.add("todos");
+          if (t.status === "skipped") {
+            db.logs = db.logs.filter((l) => l.todo_id !== t.id);
+            dirty.add("logs");
+          }
+        }
+      } else if (action === "postponeTodo") {
+        const t = db.todos.find((x) => x.id === payload.id);
+        if (t) { t.date = payload.target_date || shiftDate(t.date, 1); dirty.add("todos"); }
+      } else if (action === "carryOverTodos") {
+        const set = new Set(payload.ids || []);
+        db.todos.forEach((t) => {
+          if (set.has(t.id)) {
+            if (payload.mode === "archive") t.status = "archived";
+            else t.date = payload.target_date || dateStr;
+            dirty.add("todos");
+          }
+        });
+      } else if (action === "deleteTodo") {
+        db.todos = db.todos.filter((t) => t.id !== payload.id);
+        dirty.add("todos");
+      } else if (action === "addLog") {
+        const log = { id: genId("lg"), date: dateStr, title: payload.title, source: "manual", todo_id: "", tag: payload.tag || "", created_at: nowIso };
+        db.logs.push(log);
+        dirty.add("logs");
+        out = { ok: true, log };
+      } else if (action === "deleteLog") {
+        db.logs = db.logs.filter((l) => l.id !== payload.id);
+        dirty.add("logs");
+      } else if (action === "saveMonthlyRule") {
+        if (payload.id) {
+          const r = db.rules.find((x) => x.id === payload.id);
+          if (r) {
+            if (payload.active !== undefined) r.active = Boolean(payload.active);
+            if (payload.title) r.title = payload.title;
+            if (payload.day_of_month) r.day_of_month = Number(payload.day_of_month);
+            if (payload.rule_type) r.rule_type = payload.rule_type;
+            if (payload.weekdays !== undefined) r.weekdays = payload.weekdays;
+            if (payload.interval_days) r.interval_days = Number(payload.interval_days);
+            if (payload.start_date !== undefined) r.start_date = payload.start_date;
+            if (payload.end_date !== undefined) r.end_date = payload.end_date;
+            if (payload.category !== undefined) r.category = payload.category;
+          }
+        } else {
+          db.rules.push({
+            id: genId("mr"),
+            day_of_month: Number(payload.day_of_month || 1),
+            title: payload.title,
+            active: true,
+            created_at: nowIso,
+            rule_type: payload.rule_type || "monthly",
+            weekdays: payload.weekdays || "",
+            interval_days: Number(payload.interval_days || 1),
+            start_date: payload.start_date || "",
+            end_date: payload.end_date || "",
+            category: payload.category || "",
+          });
+        }
+        dirty.add("rules");
+      } else if (action === "deleteMonthlyRule") {
+        db.rules = db.rules.filter((r) => r.id !== payload.id);
+        db.todos = db.todos.filter((t) => !(t.rule_id === payload.id && (t.status === "pending" || t.status === "skipped")));
+        dirty.add("rules");
+        dirty.add("todos");
+      }
+      if (persistFn && dirty.size) persistFn(Array.from(dirty));
+      return out;
+    }
+
     async function apiCall(action, payload = {}, showSpinner = true) {
+      if (isFirebaseActive()) {
+        const res = dispatchOnStore(fbStore, action, payload, (keys) => {
+          window.FB.saveCollections(keys, fbStore);
+          scheduleSheetBackup();
+        });
+        return res;
+      }
       if (!isRemoteMode()) {
-        return demoDispatch(action, payload);
+        const db = loadDemoDb();
+        return dispatchOnStore(db, action, payload, () => saveDemoDb(db));
       }
       if (showSpinner) setSyncing(true);
       try {
@@ -1120,6 +1360,11 @@
       document.getElementById("datePicker").value = dateStr;
       updateModeBadge();
 
+      if (isFirebaseActive()) {
+        const data = await apiCall("getToday", { date: dateStr });
+        applyDayData(data);
+        return;
+      }
       if (isRemoteMode()) {
         const cached = getCachedDay(dateStr);
         if (cached) applyDayData(cached);
@@ -1129,7 +1374,7 @@
         const data = await apiCall("getToday", { date: dateStr });
         if (seq !== loadSeq) return;
         applyDayData(data);
-        if (isRemoteMode()) {
+        if (isRemoteMode() && !isFirebaseActive()) {
           setCachedDay(dateStr, data);
           schedulePrefetch(dateStr);
         }
@@ -1140,9 +1385,12 @@
 
     function updateModeBadge() {
       const badge = document.getElementById("modeBadge");
-      if (isRemoteMode()) {
-        badge.textContent = "Google Sheets 已連線";
+      if (isFirebaseActive()) {
+        badge.textContent = isRemoteMode() ? "Firebase 主庫 + Sheet 備份" : "Firebase 已連線 (~0.1s)";
         badge.className = "text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30";
+      } else if (isRemoteMode()) {
+        badge.textContent = "Google Sheets 已連線";
+        badge.className = "text-[11px] px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30";
       } else {
         badge.textContent = "本機試用模式";
         badge.className = "text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30";
@@ -2348,11 +2596,12 @@
     document.getElementById("nextDayBtn").addEventListener("click", () => loadDay(shiftDate(state.date, 1)));
     document.getElementById("todayBtn").addEventListener("click", () => loadDay(formatLocalDate(new Date())));
     document.getElementById("datePicker").addEventListener("change", (e) => { if (e.target.value) loadDay(e.target.value); });
-    document.getElementById("refreshBtn").addEventListener("click", () => loadDay());
 
     document.getElementById("exportBtn").addEventListener("click", async () => {
-      let payload = { date: state.date, todos: state.todos, logs: state.logs, monthly_rules: state.rules };
-      if (isRemoteMode()) {
+      let payload = isFirebaseActive()
+        ? { exported_at: new Date().toISOString(), monthly_rules: fbStore.rules, daily_todos: fbStore.todos, daily_logs: fbStore.logs, projects: fbStore.projects, events: fbStore.events }
+        : { date: state.date, todos: state.todos, logs: state.logs, monthly_rules: state.rules };
+      if (!isFirebaseActive() && isRemoteMode()) {
         try {
           const url = new URL(state.config.gasUrl.trim());
           url.searchParams.set("action", "exportAll");
@@ -2448,8 +2697,148 @@
       applyTheme(next);
     });
 
-    // Boot
+    // Boot & Firebase Bridge
+    window.daylogApp = {
+      async onAuthUser(user) {
+        const btn = document.getElementById("authBtn");
+        if (!user) {
+          fbStore = { rules: [], todos: [], logs: [], projects: [], events: [], loaded: false };
+          btn.textContent = "🔑 Google 登入";
+          btn.className = "px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/20 transition";
+          loadDay(state.date);
+          return;
+        }
+        const label = (user.displayName || user.email || "已登入").split("@")[0];
+        btn.textContent = `👤 ${label} · 登出`;
+        btn.className = "px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/20 hover:bg-red-500/20 border border-emerald-500/35 text-emerald-200 transition";
+        setSyncing(true);
+        try {
+          const loaded = await window.FB.loadAll(user.uid);
+          fbStore = { ...loaded, loaded: true };
+          const totalItems = loaded.rules.length + loaded.todos.length + loaded.logs.length + loaded.projects.length + loaded.events.length;
+          if (totalItems === 0 && isRemoteMode()) {
+            await importFromGas();
+          }
+        } catch (err) {
+          showToast("Firebase 讀取失敗：" + err.message, true);
+        } finally {
+          setSyncing(false);
+        }
+        loadDay(state.date);
+      },
+    };
+
+    async function importFromGas() {
+      if (!isRemoteMode()) {
+        showToast("請先填入 Apps Script Web App URL", true);
+        return;
+      }
+      if (!window.FB || !window.FB.user) {
+        showToast("請先點右上角 Google 登入 Firebase", true);
+        return;
+      }
+      setSyncing(true);
+      try {
+        const url = new URL(state.config.gasUrl.trim());
+        url.searchParams.set("action", "exportAll");
+        if (state.config.gasToken) url.searchParams.set("token", state.config.gasToken);
+        const res = await fetch(url.toString());
+        const d = await res.json();
+        if (!d.ok) throw new Error(d.error || "匯出失敗");
+        fbStore.rules = d.monthly_rules || [];
+        fbStore.todos = d.daily_todos || [];
+        fbStore.logs = d.daily_logs || [];
+        fbStore.projects = d.projects || [];
+        fbStore.events = d.events || [];
+        fbStore.loaded = true;
+        await window.FB.saveCollections(["rules", "todos", "logs", "projects", "events"], fbStore);
+        showToast(`已從 Google Sheet 匯入 ${fbStore.todos.length} 筆待辦與 ${fbStore.rules.length} 條規則！`);
+        loadDay(state.date);
+      } catch (err) {
+        showToast("匯入失敗：" + err.message, true);
+      } finally {
+        setSyncing(false);
+      }
+    }
+
+    document.getElementById("importGasBtn").addEventListener("click", importFromGas);
+    document.getElementById("authBtn").addEventListener("click", () => {
+      if (!window.FB) return;
+      if (window.FB.user) window.FB.logout();
+      else window.FB.login();
+    });
+    document.getElementById("refreshBtn").addEventListener("click", async () => {
+      if (window.FB && window.FB.user) {
+        setSyncing(true);
+        try {
+          const loaded = await window.FB.loadAll(window.FB.user.uid);
+          fbStore = { ...loaded, loaded: true };
+        } finally { setSyncing(false); }
+      }
+      loadDay();
+    });
+
     loadDay(state.date);
+  </script>
+
+  <!-- Firebase SDK (Auth + Firestore) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBXwUfhWfBB22l9IeatCUWGSSYYXvXr2Lw",
+      authDomain: "daylog-6f0ee.firebaseapp.com",
+      projectId: "daylog-6f0ee",
+      storageBucket: "daylog-6f0ee.firebasestorage.app",
+      messagingSenderId: "783566175975",
+      appId: "1:783566175975:web:ecad7189c1f3f83be4ec42"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const provider = new GoogleAuthProvider();
+    const KEYS = ["rules", "todos", "logs", "projects", "events"];
+
+    window.FB = {
+      user: null,
+      async login() {
+        try {
+          await signInWithPopup(auth, provider);
+        } catch (err) {
+          if (err && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
+            await signInWithRedirect(auth, provider);
+          } else {
+            alert("登入失敗：" + (err.message || err));
+          }
+        }
+      },
+      async logout() {
+        await signOut(auth);
+      },
+      async loadAll(uid) {
+        const snaps = await Promise.all(KEYS.map((k) => getDoc(doc(db, "users", uid, "collections", k))));
+        const out = {};
+        KEYS.forEach((k, idx) => {
+          const s = snaps[idx];
+          out[k] = s.exists() && Array.isArray(s.data().items) ? s.data().items : [];
+        });
+        return out;
+      },
+      async saveCollections(keys, store) {
+        const uid = auth.currentUser && auth.currentUser.uid;
+        if (!uid) return;
+        await Promise.all((keys || []).map((k) => setDoc(doc(db, "users", uid, "collections", k), { items: store[k] || [], updated_at: new Date().toISOString() })));
+      },
+    };
+
+    getRedirectResult(auth).catch(() => {});
+    onAuthStateChanged(auth, (user) => {
+      window.FB.user = user;
+      if (window.daylogApp) window.daylogApp.onAuthUser(user);
+    });
   </script>
 </body>
 </html>

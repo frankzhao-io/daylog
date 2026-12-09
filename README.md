@@ -4,7 +4,7 @@ Personal low-friction **Monthly / Daily To-Do & Done Log** built for GitHub Page
 
 ## Key Features
 
-- **Zero-Maintenance Architecture**: Static single-file frontend ([index.html](./index.html)) + Google Apps Script backend ([Code.gs](./Code.gs)) bound to Google Sheets (`Monthly_Rules`, `Daily_Todos`, `Daily_Logs`, `Projects`, `Events`).
+- **Hybrid Firebase + Google Sheets Architecture**: Sub-100ms primary storage via **Firebase Firestore + Google Sign-In** (zero-latency in-memory date & calendar switching) paired with automatic non-blocking **Google Sheets background backup** (`backupSnapshot`) and daily Gmail reminders (`Code.gs`).
 - **Dedicated Events (`Events`)**: Separate calendar appointments/events (date, optional time, emoji) synced via Google Sheets and shown on Calendar cells & top day banner without cluttering your To-Do list.
 - **Multi-Scope Planning (`今日` / `本週` / `本月` / `計畫`)**: Track daily tasks, flexible weekly goals, monthly goals, and multi-step projects with start/end dates and progress bars. Checking off any item logs it into today's Done List.
 - **Unified Calendar View**: Simultaneously displays **Weekly Goals**, **Monthly Goals**, **Active Projects** (with date-span bars on day cells), scheduled recurring rules, and completion counts.

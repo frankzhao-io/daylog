@@ -136,6 +136,9 @@ function doPost(e) {
       case "deleteEvent":
         result = deleteRowById_("Events", body.id);
         break;
+      case "backupSnapshot":
+        result = backupSnapshot_(body);
+        break;
       default:
         return jsonOut_({ ok: false, error: "Unknown POST action: " + action });
     }
@@ -1077,6 +1080,34 @@ function exportAllData_() {
     projects: readRows_(sheets.Projects, SHEET_SCHEMAS.Projects),
     events: readRows_(sheets.Events, SHEET_SCHEMAS.Events),
   };
+}
+
+function backupSnapshot_(body) {
+  const sheets = ensureSheets_();
+  const mapping = [
+    ["Monthly_Rules", body.monthly_rules || []],
+    ["Daily_Todos", body.daily_todos || []],
+    ["Daily_Logs", body.daily_logs || []],
+    ["Projects", body.projects || []],
+    ["Events", body.events || []],
+  ];
+  mapping.forEach(function (pair) {
+    const name = pair[0];
+    const items = pair[1];
+    const headers = SHEET_SCHEMAS[name];
+    const sh = sheets[name];
+    sh.clearContents();
+    const rows = [headers];
+    items.forEach(function (item) {
+      rows.push(headers.map(function (h) {
+        const v = item[h];
+        return v === undefined || v === null ? "" : v;
+      }));
+    });
+    sh.getRange(1, 1, rows.length, headers.length).setValues(rows);
+    sh.setFrozenRows(1);
+  });
+  return { backed_up_at: new Date().toISOString() };
 }
 
 function saveEvent_(dateStr, title, icon, time) {
