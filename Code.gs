@@ -115,6 +115,9 @@ function doPost(e) {
       case "addLog":
         result = addLog_(dateStr, body.title, body.tag || "");
         break;
+      case "updateLogTag":
+        result = updateLogTag_(body.id, body.tag || "");
+        break;
       case "deleteLog":
         result = deleteRowById_("Daily_Logs", body.id);
         break;
@@ -983,6 +986,22 @@ function addLog_(dateStr, title, tag) {
       created_at: nowIso,
     },
   };
+}
+
+function updateLogTag_(id, tag) {
+  const sheets = ensureSheets_();
+  const sheet = sheets.Daily_Logs;
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return { ok: false };
+  const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  const cleanTag = String(tag || "").trim();
+  for (let i = 0; i < ids.length; i++) {
+    if (String(ids[i][0]) === String(id)) {
+      sheet.getRange(i + 2, 6).setValue(cleanTag);
+      return { ok: true, id: id, tag: cleanTag };
+    }
+  }
+  return { ok: false };
 }
 
 function saveMonthlyRule_(body) {

@@ -638,6 +638,7 @@
       collapsedCats: new Set(),
       justCompletedId: "",
       selectedTag: "",
+      editingLogTagId: "",
       histTagFilter: "",
       activeTab: "todos",
       tags: loadTags(),
@@ -686,6 +687,68 @@
 
     function saveTags() {
       localStorage.setItem(LS_TAGS_KEY, JSON.stringify(state.tags));
+    }
+
+    const LS_TAG_HINTS_KEY = "daylog_tag_hints_v1";
+    const TAG_KEYWORD_RULES = [
+      { tag: "刷題", keywords: ["刷題", "leetcode", "演算法", "解題", "codeforces", "zerojudge", "cpe"] },
+      { tag: "練車", keywords: ["練車", "駕訓", "路考", "筆試", "開車", "倒車", "考照"] },
+      { tag: "寫程式", keywords: ["寫程式", "程式", "coding", "debug", "bug", "git", "github", "firebase", "api", "開發", "重構", "部署", "寫網頁", "python", "javascript"] },
+      { tag: "運動", keywords: ["運動", "跑步", "慢跑", "健身", "重訓", "瑜珈", "游泳", "騎車", "散步", "伏地挺身", "深蹲", "羽球", "籃球", "爬山"] },
+      { tag: "帳務", keywords: ["帳務", "記帳", "繳費", "轉帳", "匯款", "發票", "報稅", "信用卡", "銀行", "理財", "帳單"] },
+      { tag: "閱讀", keywords: ["閱讀", "看書", "讀書", "筆記", "論文", "paper", "聽書", "podcast"] },
+      { tag: "雜事", keywords: ["雜事", "打掃", "洗衣", "垃圾", "整理", "領包裹", "寄信", "辦事", "採買", "清潔"] },
+    ];
+
+    function loadTagHints() {
+      try { return JSON.parse(localStorage.getItem(LS_TAG_HINTS_KEY) || "{}") || {}; } catch { return {}; }
+    }
+
+    function saveTagHint(title, tag) {
+      const key = String(title || "").trim().toLowerCase();
+      if (!key) return;
+      const hints = loadTagHints();
+      if (tag) hints[key] = tag;
+      else delete hints[key];
+      localStorage.setItem(LS_TAG_HINTS_KEY, JSON.stringify(hints));
+    }
+
+    function extractExplicitTagAndTitle(rawTitle) {
+      const raw = String(rawTitle || "").trim();
+      const match = raw.match(/(?:^|\s)#([^\s#]+)(?=\s|$)/);
+      if (!match) return { title: raw, explicitTag: "" };
+      const explicitTag = match[1].trim();
+      const stripped = raw.replace(match[0], " ").replace(/\s+/g, " ").trim();
+      return { title: stripped || explicitTag, explicitTag };
+    }
+
+    function inferLogTag(title) {
+      const clean = String(title || "").trim();
+      if (!clean) return "";
+      const lower = clean.toLowerCase();
+
+      // 1. User-corrected hints from previous edits
+      const hints = loadTagHints();
+      if (hints[lower]) return hints[lower];
+
+      // 2. Direct match against user's tag list (longest first)
+      const sortedTags = state.tags.slice().sort((a, b) => b.length - a.length);
+      for (const t of sortedTags) {
+        if (t && lower.includes(t.toLowerCase())) return t;
+      }
+
+      // 3. Built-in keyword rules
+      for (const rule of TAG_KEYWORD_RULES) {
+        if (rule.keywords.some((kw) => lower.includes(kw))) {
+          return rule.tag;
+        }
+      }
+
+      // 4. Exact title match in recent month logs
+      const prev = (state.monthLogs || []).slice().reverse().find((l) => l.tag && String(l.title || "").trim().toLowerCase() === lower);
+      if (prev) return prev.tag;
+
+      return "";
     }
 
     function isRemoteMode() {
@@ -986,6 +1049,12 @@
         saveDemoDb(db);
         return { ok: true, log };
       }
+      if (action === "updateLogTag") {
+        const l = db.logs.find((x) => x.id === payload.id);
+        if (l) l.tag = payload.tag || "";
+        saveDemoDb(db);
+        return { ok: true, log: l || null };
+      }
       if (action === "deleteLog") {
         db.logs = db.logs.filter((l) => l.id !== payload.id);
         saveDemoDb(db);
@@ -1215,6 +1284,13 @@
         db.logs.push(log);
         dirty.add("logs");
         out = { ok: true, log };
+      } else if (action === "updateLogTag") {
+        const l = (db.logs || []).find((x) => x.id === payload.id);
+        if (l) {
+          l.tag = payload.tag || "";
+          dirty.add("logs");
+        }
+        out = { ok: true, log: l || null };
       } else if (action === "deleteLog") {
         db.logs = db.logs.filter((l) => l.id !== payload.id);
         dirty.add("logs");
@@ -2092,20 +2168,69 @@
       }
       list.innerHTML = state.logs.slice().reverse().map((l) => {
         const tagBadge = l.tag
-          ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 shrink-0">#${esc(l.tag)}</span>`
+          ? `<button type="button" onclick="toggleLogTagPicker('${l.id}')" class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/25 shrink-0 transition" title="點擊調整分類">#${esc(l.tag)}</button>`
+          : `<button type="button" onclick="toggleLogTagPicker('${l.id}')" class="text-[10px] px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/15 text-zinc-400 border border-dashed border-white/15 shrink-0 transition" title="點擊選擇分類">+ 分類</button>`;
+        const isEditingTag = state.editingLogTagId === l.id;
+        const tagPicker = isEditingTag
+          ? `<div class="mt-2 pt-2 border-t border-white/10 flex flex-wrap items-center gap-1.5">
+               <span class="text-[10px] text-zinc-400 mr-0.5">改為：</span>
+               ${state.tags.map((t) => `<button type="button" onclick="changeLogTag('${l.id}', '${esc(t)}')" class="px-2 py-0.5 rounded-full text-[10px] border transition ${l.tag === t ? "bg-emerald-500/25 border-emerald-400/50 text-emerald-200" : "bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10"}">#${esc(t)}</button>`).join("")}
+               <button type="button" onclick="changeLogTagPrompt('${l.id}')" class="px-2 py-0.5 rounded-full text-[10px] border border-dashed border-white/20 text-zinc-400 hover:text-white">+ 新分類</button>
+               ${l.tag ? `<button type="button" onclick="changeLogTag('${l.id}', '')" class="px-2 py-0.5 rounded-full text-[10px] border border-white/10 text-zinc-400 hover:text-red-300">清除</button>` : ""}
+               <button type="button" onclick="toggleLogTagPicker('${l.id}')" class="ml-auto text-[11px] text-zinc-500 hover:text-zinc-200 px-1">✕</button>
+             </div>`
           : "";
         return `
-          <div class="glass-soft rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2 min-w-0">
-              <span class="text-emerald-400 text-xs shrink-0">●</span>
-              <span class="text-sm text-zinc-100 truncate">${esc(l.title)}</span>
-              ${tagBadge}
+          <div class="glass-soft rounded-xl px-3 py-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-emerald-400 text-xs shrink-0">●</span>
+                <span class="text-sm text-zinc-100 truncate">${esc(l.title)}</span>
+                ${tagBadge}
+              </div>
+              ${l.source === "manual" ? `<button onclick="removeLog('${l.id}')" class="text-zinc-500 hover:text-red-400 text-sm px-1 shrink-0" title="刪除">×</button>` : ""}
             </div>
-            ${l.source === "manual" ? `<button onclick="removeLog('${l.id}')" class="text-zinc-500 hover:text-red-400 text-sm px-1 shrink-0" title="刪除">×</button>` : ""}
+            ${tagPicker}
           </div>
         `;
       }).join("");
     }
+
+    window.toggleLogTagPicker = (id) => {
+      state.editingLogTagId = state.editingLogTagId === id ? "" : id;
+      renderLogs();
+    };
+
+    window.changeLogTag = async (id, nextTag) => {
+      const l = state.logs.find((x) => x.id === id);
+      if (!l) return;
+      l.tag = nextTag || "";
+      state.editingLogTagId = "";
+      saveTagHint(l.title, l.tag);
+      syncCurrentCalDay();
+      renderLogs();
+      renderCalendar();
+      if (state.view === "history") renderHistory();
+      try {
+        await apiCall("updateLogTag", { id, tag: l.tag });
+      } catch (err) {
+        showToast("更新分類失敗：" + err.message, true);
+        await loadDay();
+      }
+    };
+
+    window.changeLogTagPrompt = async (id) => {
+      const raw = prompt("輸入新的分類名稱（不需加 #）：");
+      if (!raw) return;
+      const clean = raw.trim().replace(/^#/, "");
+      if (!clean) return;
+      if (!state.tags.includes(clean)) {
+        state.tags.push(clean);
+        saveTags();
+        renderTagChips();
+      }
+      await window.changeLogTag(id, clean);
+    };
 
     // --- Optimistic Interactive Actions ---
     window.selectTag = (tag) => {
@@ -2481,9 +2606,15 @@
     document.getElementById("addLogForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const input = document.getElementById("logTitleInput");
-      const title = input.value.trim() || (state.selectedTag ? `完成 ${state.selectedTag}` : "");
+      const rawVal = input.value.trim();
+      const extracted = extractExplicitTagAndTitle(rawVal);
+      const title = extracted.title || (state.selectedTag ? `完成 ${state.selectedTag}` : "");
       if (!title) return;
-      const tag = state.selectedTag;
+      const tag = extracted.explicitTag || state.selectedTag || inferLogTag(title);
+      if (extracted.explicitTag && !state.tags.includes(extracted.explicitTag)) {
+        state.tags.push(extracted.explicitTag);
+        saveTags();
+      }
       input.value = "";
       state.selectedTag = "";
       renderTagChips();
