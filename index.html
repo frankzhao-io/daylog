@@ -264,12 +264,14 @@
           <h2 id="histMonthTitle" class="text-base font-bold text-white">2026 年 12 月 完成紀錄總覽</h2>
           <p class="text-[11px] text-zinc-400">依日期分組查看哪天做了什麼，可點選標籤快速篩選（如 #練車）</p>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="copyHistSummaryBtn" type="button" onclick="copyMonthSummary()" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-emerald-200">📋 複製摘要</button>
           <button id="histPrevMonthBtn" class="px-3 py-1.5 rounded-xl text-xs font-medium glass-soft hover:bg-white/10 text-zinc-200">◀ 上個月</button>
           <button id="histNextMonthBtn" class="px-3 py-1.5 rounded-xl text-xs font-medium glass-soft hover:bg-white/10 text-zinc-200">下個月 ▶</button>
           <button id="histBackDailyBtn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white">回到三欄檢視</button>
         </div>
       </div>
+      <div id="histSummaryBar" class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3"></div>
       <div id="histTagFilters" class="flex flex-wrap gap-1.5 mb-4"></div>
       <div id="histTimeline" class="space-y-3 max-h-[62vh] overflow-y-auto pr-1"></div>
     </section>
@@ -1689,6 +1691,32 @@
       filtersWrap.innerHTML = filterBtns.join("");
 
       const filtered = state.histTagFilter ? all.filter((l) => l.tag === state.histTagFilter) : all;
+      const summaryBar = document.getElementById("histSummaryBar");
+      if (summaryBar) {
+        const activeDays = new Set(filtered.map((l) => l.date)).size;
+        const tagCounts = {};
+        filtered.forEach((l) => {
+          const k = l.tag || "未分類";
+          tagCounts[k] = (tagCounts[k] || 0) + 1;
+        });
+        const topTags = Object.entries(tagCounts).sort((a, b) => b[1] - a[1]).slice(0, 2);
+        summaryBar.innerHTML = `
+          <div class="glass-soft rounded-xl px-3 py-2">
+            <div class="text-[10px] text-zinc-400">紀錄總數</div>
+            <div class="text-sm font-bold text-emerald-300 font-mono">${filtered.length} 筆</div>
+          </div>
+          <div class="glass-soft rounded-xl px-3 py-2">
+            <div class="text-[10px] text-zinc-400">活躍天數</div>
+            <div class="text-sm font-bold text-violet-300 font-mono">${activeDays} 天</div>
+          </div>
+          ${topTags.map(([k, cnt], idx) => `
+            <div class="glass-soft rounded-xl px-3 py-2">
+              <div class="text-[10px] text-zinc-400">Top ${idx + 1} 分類</div>
+              <div class="text-xs font-semibold text-zinc-100 truncate">#${esc(k)} <span class="text-emerald-300 font-mono">(${cnt})</span></div>
+            </div>
+          `).join("")}
+        `;
+      }
       const timeline = document.getElementById("histTimeline");
       if (!filtered.length) {
         timeline.innerHTML = `<div class="text-xs text-zinc-500 py-8 text-center">這個月目前沒有符合條件的完成紀錄</div>`;
@@ -1724,6 +1752,45 @@
       }).join("");
     }
     window.setHistTag = (tag) => { state.histTagFilter = tag; renderHistory(); };
+
+    window.copyMonthSummary = async () => {
+      const [y, m] = state.date.split("-").map(Number);
+      const all = state.monthLogs || [];
+      const filtered = state.histTagFilter ? all.filter((l) => l.tag === state.histTagFilter) : all;
+      if (!filtered.length) {
+        showToast("這個月目前沒有可複製的紀錄", true);
+        return;
+      }
+      const tagCounts = {};
+      const byDate = {};
+      filtered.forEach((l) => {
+        const k = l.tag || "未分類";
+        tagCounts[k] = (tagCounts[k] || 0) + 1;
+        if (!byDate[l.date]) byDate[l.date] = [];
+        byDate[l.date].push(l);
+      });
+      const tagLine = Object.entries(tagCounts).sort((a, b) => b[1] - a[1]).map(([k, v]) => `#${k} (${v})`).join("、");
+      const lines = [
+        `# ${y} 年 ${m} 月 完成摘要${state.histTagFilter ? `（#${state.histTagFilter}）` : ""}`,
+        `- 總計：${filtered.length} 筆｜活躍天數：${Object.keys(byDate).length} 天`,
+        `- 分類統計：${tagLine}`,
+        "",
+      ];
+      Object.keys(byDate).sort((a, b) => (a < b ? 1 : -1)).forEach((d) => {
+        lines.push(`## ${d} (${byDate[d].length})`);
+        byDate[d].forEach((l) => {
+          lines.push(`- ${l.title}${l.tag ? ` #${l.tag}` : ""}`);
+        });
+        lines.push("");
+      });
+      const text = lines.join("\n");
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast("已複製本月完成摘要到剪貼簿！");
+      } catch {
+        prompt("複製以下摘要內容：", text);
+      }
+    };
 
     window.openCalendarDay = async (ds) => {
       setViewMode("daily");
